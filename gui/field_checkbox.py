@@ -66,6 +66,93 @@ def get_active() -> list[str]:
 # Checkbox-Oberfläche
 # ---------------------------------------------------------------------------
 
+class FlatCheckbox(tk.Canvas):
+    """Minimalistische Checkbox, unabhängig vom Windows-Theme."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        variable: tk.IntVar,
+        command=None,
+        bg: str = COLORS["surface"],
+        size: int = 20,
+    ) -> None:
+        super().__init__(
+            parent,
+            width=size,
+            height=size,
+            bg=bg,
+            highlightthickness=0,
+            bd=0,
+            cursor="hand2",
+        )
+
+        self.variable = variable
+        self.command = command
+        self.bg_color = bg
+        self.box_size = size - 2
+        self.hover = False
+
+        self.bind("<Button-1>", self.toggle)
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+
+        self.variable.trace_add("write", self._draw)
+        self._draw()
+
+    def _draw(self, *_args) -> None:
+        self.delete("all")
+
+        selected = bool(self.variable.get())
+        size = self.box_size
+
+        if selected:
+            self.create_rectangle(
+                1, 1, size, size,
+                fill=COLORS["accent"],
+                outline=COLORS["accent"],
+                width=1,
+            )
+
+            self.create_line(
+                size * 0.23, size * 0.52,
+                size * 0.43, size * 0.72,
+                size * 0.78, size * 0.30,
+                fill=COLORS["white"],
+                width=2,
+                capstyle=tk.ROUND,
+                joinstyle=tk.ROUND,
+            )
+        else:
+            outline = (
+                COLORS["accent_hover"]
+                if self.hover
+                else COLORS["muted"]
+            )
+
+            self.create_rectangle(
+                1, 1, size, size,
+                fill=self.bg_color,
+                outline=outline,
+                width=1,
+            )
+
+    def toggle(self, _event=None) -> None:
+        self.variable.set(0 if self.variable.get() else 1)
+
+        if self.command:
+            self.command()
+
+    def _on_enter(self, _event=None) -> None:
+        self.hover = True
+        self._draw()
+
+    def _on_leave(self, _event=None) -> None:
+        self.hover = False
+        self._draw()
+
+
+
 class FieldCheckbox:
     def __init__(self, master: tk.Misc) -> None:
         self.master = master
@@ -75,9 +162,10 @@ class FieldCheckbox:
 
         self.category_rows: dict[str, tk.Frame] = {}
         self.category_labels: dict[str, tk.Label] = {}
-        self.category_checkbuttons: dict[str, tk.Checkbutton] = {}
+        self.category_checkbuttons: dict[str, FlatCheckbox] = {}
         self.subcategory_rows: dict[str, dict[str, tk.Frame]] = {}
-        self.subcategory_checkbuttons: dict[str, dict[str, tk.Checkbutton]] = {}
+        self.subcategory_labels: dict[str, dict[str, tk.Label]] = {}
+        self.subcategory_checkbuttons: dict[str, dict[str, FlatCheckbox]] = {}
 
         self.search_var = tk.StringVar(master=master)
         self._canvas: tk.Canvas | None = None
@@ -268,15 +356,18 @@ class FieldCheckbox:
         self.subcategory_rows[category_name] = {}
         self.subcategory_checkbuttons[category_name] = {}
 
+        self.subcategory_labels[category_name] = {}
+
         # Flacher, schmaler Auf-/Zuklapp-Pfeil
+        
         expand_button = tk.Button(
             category_frame,
-            text="›",
-            font=(FONT_FAMILY, 15),
+            text="V" if self.ausgeklappt_dict[category_name] else "›",
+            font=(FONT_FAMILY, 13),
             fg=COLORS["muted"],
             bg=COLORS["surface"],
-            activebackground=COLORS["surface"],
-            activeforeground=COLORS["text"],
+            activebackground=COLORS["surface_alt"],
+            activeforeground=COLORS["accent_hover"],
             relief="flat",
             bd=0,
             highlightthickness=0,
@@ -284,13 +375,27 @@ class FieldCheckbox:
             cursor="hand2",
             command=lambda name=category_name: self.ausklappen(name),
         )
+
         expand_button.grid(
             row=0,
             column=0,
             sticky="ns",
             padx=(5, 0),
         )
+
+        expand_button.bind(
+            "<Enter>",
+            lambda event, button=expand_button:
+                button.configure(fg=COLORS["accent_hover"]),
+        )
+        expand_button.bind(
+            "<Leave>",
+            lambda event, button=expand_button:
+                button.configure(fg=COLORS["muted"]),
+        )
         self.checkbox_list.append(expand_button)
+
+        
 
         category_label = tk.Label(
             category_frame,
@@ -316,19 +421,12 @@ class FieldCheckbox:
 
         # Flache Checkbox ohne 3D-Rahmen
         category_var = ober_dict[category_name]
-        category_checkbutton = tk.Checkbutton(
+        category_checkbutton = FlatCheckbox(
             category_frame,
             variable=category_var,
             command=lambda name=category_name: self._toggle_category(name),
             bg=COLORS["surface"],
-            fg=COLORS["text"],
-            activebackground=COLORS["surface"],
-            activeforeground=COLORS["text"],
-            selectcolor=COLORS["surface_alt"],
-            highlightthickness=0,
-            bd=0,
-            relief="flat",
-            cursor="hand2",
+            size=20,
         )
         category_checkbutton.grid(
             row=0,
@@ -336,6 +434,7 @@ class FieldCheckbox:
             padx=12,
             pady=5,
         )
+
         self.category_checkbuttons[category_name] = category_checkbutton
         self.checkbox_list.append(category_checkbutton)
 
@@ -397,6 +496,7 @@ class FieldCheckbox:
             "Passe _parse_subcategory() an das tatsächliche Rückgabeformat an."
         )
 
+
     def _create_subcategory(
         self,
         category: str,
@@ -405,38 +505,59 @@ class FieldCheckbox:
         parent: tk.Frame,
     ) -> None:
         row = tk.Frame(parent, bg=COLORS["surface_alt"])
-        row.pack(fill="x", padx=12, pady=2)
+        row.pack(fill="x", expand=True, padx=12, pady=2)
+
+        # Nur die linke Spalte wächst; die Checkbox bleibt ganz rechts.
         row.grid_columnconfigure(0, weight=1)
+        row.grid_columnconfigure(1, weight=0)
 
         variable = tk.IntVar(master=self.master, value=0)
         unter_dict[category][name] = variable
         unter_id_dict[category][name] = subcategory_id
         self.subcategory_rows[category][name] = row
 
-        checkbox = tk.Checkbutton(
+        label = tk.Label(
             row,
             text=name,
-            variable=variable,
-            command=lambda c=category, n=name: self._subcategory_changed(c, n),
             font=FONT_SUBCATEGORY,
+            fg=COLORS["text"],
+            bg=COLORS["surface_alt"],
             anchor="w",
             justify="left",
             wraplength=650,
-            bg=COLORS["surface_alt"],
-            fg=COLORS["text"],
-            activebackground=COLORS["surface_alt"],
-            activeforeground=COLORS["accent_hover"],
-            selectcolor=COLORS["surface"],
-            disabledforeground=COLORS["muted"],
-            highlightthickness=0,
-            bd=0,
-            padx=8,
-            pady=7,
             cursor="hand2",
         )
-        checkbox.grid(row=0, column=0, sticky="ew")
+        label.grid(
+            row=0,
+            column=0,
+            sticky="ew",
+            padx=(12, 10),
+            pady=7,
+        )
+
+        checkbox = FlatCheckbox(
+            row,
+            variable=variable,
+            command=lambda c=category, n=name: (
+                self._subcategory_changed(c, n)
+            ),
+            bg=COLORS["surface_alt"],
+            size=20,
+        )
+        checkbox.grid(
+            row=0,
+            column=1,
+            sticky="e",
+            padx=(10, 12),
+            pady=7,
+        )
+
+        label.bind("<Button-1>", checkbox.toggle)
+
+        self.subcategory_labels[category][name] = label
         self.subcategory_checkbuttons[category][name] = checkbox
         self.checkbox_list.append(checkbox)
+
 
     # ------------------------------------------------------------------
     # Auswahlverhalten
@@ -452,6 +573,7 @@ class FieldCheckbox:
 
     def _subcategory_changed(self, category: str, subcategory: str) -> None:
         variables = list(unter_dict[category].values())
+        self._update_category_appearance(category)
 
         if variables and all(variable.get() for variable in variables):
             ober_dict[category].set(1)
@@ -475,10 +597,13 @@ class FieldCheckbox:
         )
 
         for name, variable in unter_dict[category].items():
-            checkbox = self.subcategory_checkbuttons[category][name]
-            checkbox.configure(
-                fg=COLORS["accent_hover"] if variable.get() else COLORS["text"],
+            label = self.subcategory_labels[category][name]
+
+            label.configure(
+                fg=COLORS["accent"] if variable.get() else COLORS["text"]
             )
+
+            self.subcategory_checkbuttons[category][name]._draw()
 
     def ausklappen(self, category: str) -> None:
         """Blendet die Unterkategorien einer Kategorie ein oder aus."""

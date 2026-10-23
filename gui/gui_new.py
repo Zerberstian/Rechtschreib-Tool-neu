@@ -532,34 +532,97 @@ create_label(
     bg=SURFACE_COLOR,
 ).grid(row=1, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 8))
 
-spinbox = tk.Spinbox(
+
+# Eingabefeld mit eigenen, flachen Pfeil-Buttons
+spinbox_frame = tk.Frame(
     settings_card,
-    from_=1,
-    to=100,
-    increment=1,
-    width=8,
-    font=("Segoe UI", 15),
     bg=SURFACE_ALT_COLOR,
-    fg=TEXT_COLOR,
-    insertbackground=TEXT_COLOR,
-    buttonbackground=SURFACE_ALT_COLOR,
-    relief="flat",
-    bd=0,
-    highlightthickness=1,
     highlightbackground=BORDER_COLOR,
-    command=on_value_change,
+    highlightthickness=1,
 )
-spinbox.delete(0, tk.END)
-spinbox.insert(0, "10")
-spinbox.grid(
+spinbox_frame.grid(
     row=2,
     column=0,
     columnspan=2,
     sticky="ew",
     padx=16,
     pady=(0, 12),
-    ipady=6,
 )
+spinbox_frame.grid_columnconfigure(0, weight=1)
+
+spinbox = tk.Entry(
+    spinbox_frame,
+    width=8,
+    font=("Segoe UI", 15),
+    bg=SURFACE_ALT_COLOR,
+    fg=TEXT_COLOR,
+    insertbackground=TEXT_COLOR,
+    relief="flat",
+    bd=0,
+    highlightthickness=0,
+)
+spinbox.insert(0, "10")
+spinbox.grid(
+    row=0,
+    column=0,
+    sticky="ew",
+    padx=(10, 0),
+    pady=6,
+)
+
+arrow_frame = tk.Frame(
+    spinbox_frame,
+    bg=SURFACE_ALT_COLOR,
+)
+arrow_frame.grid(row=0, column=1, padx=5, pady=3)
+
+
+def change_task_count(amount):
+    try:
+        current = int(spinbox.get())
+    except ValueError:
+        current = 1
+
+    new_value = max(1, min(100, current + amount))
+
+    spinbox.delete(0, tk.END)
+    spinbox.insert(0, str(new_value))
+    on_value_change()
+
+
+def make_arrow(symbol, amount):
+    button = tk.Button(
+        arrow_frame,
+        text=symbol,
+        font=("Segoe UI", 9),
+        bg=SURFACE_ALT_COLOR,
+        fg=MUTED_COLOR,
+        activebackground=SURFACE_COLOR,
+        activeforeground=ACCENT_COLOR,
+        relief="flat",
+        bd=0,
+        highlightthickness=0,
+        width=3,
+        cursor="hand2",
+        command=lambda: change_task_count(amount),
+    )
+    button.pack(side="top", fill="x")
+
+    button.bind(
+        "<Enter>",
+        lambda event, b=button: b.configure(fg=ACCENT_COLOR),
+    )
+    button.bind(
+        "<Leave>",
+        lambda event, b=button: b.configure(fg=MUTED_COLOR),
+    )
+
+    return button
+
+
+make_arrow("▲", 1)
+make_arrow("▼", -1)
+
 
 create_button(
     settings_card,
