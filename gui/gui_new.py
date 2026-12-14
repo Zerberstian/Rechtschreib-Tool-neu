@@ -1,533 +1,769 @@
-import sys
+
+"""Hauptfenster des Rechtschreibtools."""
+
+from __future__ import annotations
+
 import os
-sys.path.insert(0, os.path.dirname(__file__) + "/..")  # Used for imports like "from Program Logic import logic2"
-project_root = os.path.dirname(os.path.dirname(__file__))  # Used for defining file directories
+import sys
+import tkinter as tk
+from tkinter import messagebox
+from typing import Callable, Any
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+project_root = os.path.dirname(os.path.dirname(__file__))
+
 from program_logic import task_logic
 from gui.field_checkbox import FieldCheckbox, get_active
 from gui import frame_generation
-from typing import Any, Callable
-import tkinter as tk
-from tkinter import messagebox, colorchooser
 
-BTN_FONT: str = "Arial"        #Button Font Style (all Btn)
-BTN_FRONT_SIZE: int = 30        #Button Font size (all Btn)
 
-# Main style constants
-BG_COLOR: str = "#E0470A"     #Background Color Value (general)
-BTN_BG_COLOR: str = "#FFFFFF" #Background Color (all Btn except Spinbox & Buttons)
-BTN_FG_COLOR: str = "#000000" #BButton fg Color
+# ---------------------------------------------------------------------------
+# Design
+# ---------------------------------------------------------------------------
 
+BG_COLOR = "#17191E"
+SIDEBAR_COLOR = "#20232A"
+SURFACE_COLOR = "#252932"
+SURFACE_ALT_COLOR = "#2B2F38"
+BORDER_COLOR = "#3A3F4A"
+ACCENT_COLOR = "#E0470A"
+ACCENT_HOVER = "#F15A24"
+TEXT_COLOR = "#F3F4F6"
+MUTED_COLOR = "#A7ADB8"
+WHITE = "#FFFFFF"
+BLACK = "#17191E"
+
+BTN_FONT = "Segoe UI"
+BTN_FRONT_SIZE = 12
+
+TITLE_FONT = ("Segoe UI", 27, "bold")
+SUBTITLE_FONT = ("Segoe UI", 13)
+BUTTON_FONT = ("Segoe UI", 12, "bold")
+SMALL_FONT = ("Segoe UI", 10)
+
+
+# ---------------------------------------------------------------------------
+# Fenster
+# ---------------------------------------------------------------------------
+
+window: tk.Tk = tk.Tk()
+window.title("Rechtschreibtool")
+window.configure(bg=BG_COLOR)
+window.minsize(1100, 650)
+window.geometry("1100x850")
+window.grid_rowconfigure(0, weight=1)
+window.grid_columnconfigure(1, weight=1)
+
+icon_window_path = os.path.join(project_root, "assets", "srhIcon.ico")
+icon_path = os.path.join(project_root, "assets", "srhIcon2.png")
+
+try:
+    if os.path.isfile(icon_window_path):
+        window.iconbitmap(icon_window_path)
+    if os.path.isfile(icon_path):
+        icon = tk.PhotoImage(file=icon_path)
+        window.iconphoto(True, icon)
+    else:
+        icon = None
+except tk.TclError:
+    icon = None
+
+window.bind("<Escape>", lambda event: set_fullscreen(window, False))
+window.bind("<F12>", lambda event: set_fullscreen(window, True))
+
+
+# ---------------------------------------------------------------------------
+# Allgemeine UI-Helfer
+# ---------------------------------------------------------------------------
+
+def create_button(
+    parent: tk.Widget,
+    text: str,
+    command: Callable[[], None],
+    **kwargs: Any,
+) -> tk.Button:
+    """Erzeugt einen einheitlich gestalteten Button."""
+    background = kwargs.pop("bg", SURFACE_ALT_COLOR)
+    foreground = kwargs.pop("fg", TEXT_COLOR)
+
+    return tk.Button(
+        parent,
+        text=text,
+        command=command,
+        font=BUTTON_FONT,
+        bg=background,
+        fg=foreground,
+        activebackground=ACCENT_HOVER,
+        activeforeground=WHITE,
+        relief="flat",
+        bd=0,
+        highlightthickness=0,
+        padx=16,
+        pady=11,
+        cursor="hand2",
+        anchor="w",
+        **kwargs,
+    )
+
+
+def create_label(
+    parent: tk.Widget,
+    text: str,
+    *,
+    font: tuple[Any, ...] = SUBTITLE_FONT,
+    fg: str = TEXT_COLOR,
+    bg: str = BG_COLOR,
+    **kwargs: Any,
+) -> tk.Label:
+    return tk.Label(
+        parent,
+        text=text,
+        font=font,
+        fg=fg,
+        bg=bg,
+        anchor="w",
+        justify="left",
+        **kwargs,
+    )
+
+
+def set_fullscreen(win: tk.Tk, state: bool) -> None:
+    win.attributes("-fullscreen", state)
+
+def show_home_frame():
+    _hide_content_frames()
+    HomeFrame.grid(row=0, column=0, sticky="nsew")
+
+
+def show_select_frame():
+    _hide_content_frames()
+    SelectFrame.grid(row=0, column=0, sticky="nsew")
+
+
+def exit_program():
+    if messagebox.askyesno(
+        "Programm beenden",
+        "Möchtest du das Programm wirklich beenden?"
+    ):
+        frame_generation.cancel_pending_after()
+        window.destroy()
+# ---------------------------------------------------------------------------
+# Layout: Seitenleiste und Inhaltsbereich
+# ---------------------------------------------------------------------------
+
+MenuFrame = tk.Frame(window, bg=SIDEBAR_COLOR, width=235)
+MenuFrame.grid(row=0, column=0, sticky="ns")
+MenuFrame.grid_propagate(False)
+
+ContentFrame = tk.Frame(window, bg=BG_COLOR)
+ContentFrame.grid(row=0, column=1, sticky="nsew")
+ContentFrame.grid_rowconfigure(0, weight=1)
+ContentFrame.grid_columnconfigure(0, weight=1)
+
+# Die Namen bleiben für Kompatibilität mit den bisherigen GUI-Modulen erhalten.
+SelectFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
+logicFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
+AufgabenFrameSeite = tk.Frame(ContentFrame, bg=BG_COLOR)
+ColorPickerFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
+ColorPickerButtonFrame = tk.Frame(ColorPickerFrame, bg=BG_COLOR)
+ColorPickerBackFrame = tk.Frame(ColorPickerFrame, bg=BG_COLOR)
+ColorExampleFrame = tk.Frame(ColorPickerFrame, bg=SURFACE_COLOR)
+statisticFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
+
+# Kompatibilitäts-Frames für die vorhandene Aufgaben-Auswahl
+SelectFrame.grid_rowconfigure(0, weight=1)
+SelectFrame.grid_columnconfigure(0, weight=1)
+
+SelectFrame.grid_rowconfigure(1, weight=1)
+SelectFrame.grid_columnconfigure(1, weight=3)
+SelectFrame.grid_columnconfigure(2, weight=1)
+
+ButtonFrameSB = tk.Frame(SelectFrame, bg=BG_COLOR)
+ButtonFrameSB.grid(row=0, column=0, sticky="nw", padx=24, pady=20)
+
+CheckBoxFrameS = tk.Frame(SelectFrame, bg=BG_COLOR)
+CheckBoxFrameS.grid(row=1, column=1, sticky="nsew", padx=20, pady=20)
+
+SpinBoxFrame = tk.Frame(SelectFrame, bg=BG_COLOR)
+SpinBoxFrame.grid(row=1, column=2, sticky="n", padx=(0, 24), pady=20)
+
+# Hauptmenü-Inhalte
+
+# Logo und Titelbereich
+# Logo und Titelbereich
+logo_frame = tk.Frame(MenuFrame, bg=SIDEBAR_COLOR)
+logo_frame.pack(
+    side="top",
+    fill="x",
+    padx=12,
+    pady=(35, 35),
+)
+
+if icon is not None:
+    iconLabel = tk.Label(
+        logo_frame,
+        image=icon,
+        bg=SIDEBAR_COLOR,
+        bd=0,
+        highlightthickness=0,
+    )
+    iconLabel.pack(
+        side="top",
+        anchor="center",
+        pady=(0, 22),
+    )
+else:
+    iconLabel = tk.Label(
+        logo_frame,
+        text="SRH",
+        font=("Segoe UI", 23, "bold"),
+        fg=ACCENT_COLOR,
+        bg=SIDEBAR_COLOR,
+    )
+    iconLabel.pack(anchor="center", pady=(0, 22))
+
+create_label(
+    logo_frame,
+    "RECHTSCHREIBTOOL",
+    font=("Segoe UI", 12, "bold"),
+    fg=TEXT_COLOR,
+    bg=SIDEBAR_COLOR,
+).pack(anchor="center", fill="x")
+
+create_label(
+    logo_frame,
+    "Üben. Lernen. Verbessern.",
+    font=SMALL_FONT,
+    fg=MUTED_COLOR,
+    bg=SIDEBAR_COLOR,
+).pack(anchor="center", fill="x", pady=(6, 0))
+
+# Menü
+create_label(
+    MenuFrame,
+    "MENÜ",
+    font=("Segoe UI", 9, "bold"),
+    fg=MUTED_COLOR,
+    bg=SIDEBAR_COLOR,
+).pack(anchor="w", padx=20, pady=(0, 8))
+
+menu_start_button = create_button(
+    MenuFrame,
+    "  Startseite",
+    show_home_frame,
+    bg=SIDEBAR_COLOR,
+)
+menu_start_button.pack(fill="x", padx=12, pady=3)
+
+menu_select_button = create_button(
+    MenuFrame,
+    "  Aufgabenauswahl",
+    show_select_frame,
+    bg=SIDEBAR_COLOR,
+)
+menu_select_button.pack(fill="x", padx=12, pady=3)
+
+tk.Frame(MenuFrame, bg=BORDER_COLOR, height=1).pack(
+    fill="x",
+    padx=20,
+    pady=18,
+)
+
+create_button(
+    MenuFrame,
+    "  Beenden",
+    exit_program,
+    bg=SIDEBAR_COLOR,
+).pack(side="bottom", fill="x", padx=12, pady=16)
+
+
+# ---------------------------------------------------------------------------
+# Startseite
+# ---------------------------------------------------------------------------
+
+HomeFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
+HomeFrame.grid(row=0, column=0, sticky="nsew")
+HomeFrame.grid_columnconfigure(0, weight=1)
+HomeFrame.grid_rowconfigure(1, weight=1)
+
+headline = create_label(
+    HomeFrame,
+    "Willkommen beim\nRechtschreibtool",
+    font=TITLE_FONT,
+    bg=BG_COLOR,
+)
+headline.grid(row=0, column=0, sticky="nw", padx=48, pady=(55, 20))
+
+home_card = tk.Frame(
+    HomeFrame,
+    bg=SURFACE_COLOR,
+    highlightbackground=BORDER_COLOR,
+    highlightthickness=1,
+)
+home_card.grid(row=1, column=0, sticky="new", padx=48, pady=(0, 30))
+home_card.grid_columnconfigure(0, weight=1)
+
+create_label(
+    home_card,
+    "Deine nächste Übung beginnt hier.",
+    font=("Segoe UI", 18, "bold"),
+    bg=SURFACE_COLOR,
+).pack(anchor="w", padx=28, pady=(28, 10))
+
+create_label(
+    home_card,
+    "Wähle deine Aufgabengebiete aus und lege fest, wie viele Aufgaben "
+    "du bearbeiten möchtest. Nach der Übung erhältst du eine Auswertung.",
+    fg=MUTED_COLOR,
+    bg=SURFACE_COLOR,
+    wraplength=650,
+).pack(anchor="w", padx=28, pady=(0, 24))
+
+create_button(
+    home_card,
+    "Aufgabenauswahl öffnen  →",
+    show_select_frame,
+    bg=ACCENT_COLOR,
+    fg=WHITE,
+).pack(anchor="w", padx=28, pady=(0, 28))
+
+
+# ---------------------------------------------------------------------------
+# Navigation zwischen Ansichten
+# ---------------------------------------------------------------------------
+
+def _hide_content_frames() -> None:
+    for frame in (
+        HomeFrame,
+        SelectFrame,
+        logicFrame,
+        AufgabenFrameSeite,
+        ColorPickerFrame,
+        statisticFrame,
+    ):
+        frame.grid_forget()
+
+
+def show_home_frame() -> None:
+    _hide_content_frames()
+    HomeFrame.grid(row=0, column=0, sticky="nsew")
+
+
+def show_start_frame() -> None:
+    """Kompatibilität mit frame_generation: blendet die Auswahl aus."""
+    SelectFrame.grid_forget()
+
+
+def show_select_frame() -> None:
+    _hide_content_frames()
+    SelectFrame.grid(row=0, column=0, sticky="nsew")
+
+
+def back_to_main_frame() -> None:
+    """Beendet eine laufende Runde und kehrt zur Startseite zurück."""
+    frame_generation.cancel_pending_after()
+
+    for frame in frame_generation.statistik_frame_list:
+        frame.stats_hide()
+
+    for frame in frame_generation.aufgaben_frame_dict.values():
+        try:
+            frame.frame.grid_forget()
+        except (AttributeError, tk.TclError):
+            pass
+
+    frame_generation.reset()
+    task_logic.resetting()
+    show_home_frame()
+
+
+# ---------------------------------------------------------------------------
+# Aufgabenmenge
+# ---------------------------------------------------------------------------
 
 def on_value_change() -> str:
+    """Validiert die Spinbox-Eingabe und begrenzt sie auf 1 bis 100."""
     try:
-        print(f"{spinbox.get()} = Wert in Spinbox")  # Print for debugging purposes
-        if int(spinbox.get()) > 100:
-            spinbox.delete(0, tk.END) # type: ignore
-            spinbox.insert(0, "100")
-
-        elif int(spinbox.get()) < 1:
-            spinbox.delete(0, tk.END) # type: ignore
-            spinbox.insert(0, "1")
-
+        value = int(spinbox.get())
+    
     except ValueError:
-        messagebox.showerror("Ungültige Eingabe",
-                                "Start mit Standardwert für Aufgabenmenge (10).")
-        spinbox.delete(0, tk.END) # type: ignore
-        spinbox.insert(0, "10")
-        print(spinbox.get(), "bei ungültiger spinbox.get()")
-    return spinbox.get()
+        value = 10
+
+    value = max(1, min(100, value))
+
+    current = spinbox.get()
+    if current != str(value):
+        spinbox.delete(0, tk.END)
+        spinbox.insert(0, str(value))
+
+    return str(value)
 
 # Max 10 questions -> quickselct (logic)
 def callback_value_10() -> None:
-    spinbox.delete(0, tk.END) # type: ignore
+    spinbox.delete(0, tk.END)
     spinbox.insert(0, "10")
 
 # Max 100 questions -> quickselect (logic)
 def callback_value_100() -> None:
-    spinbox.delete(0, tk.END) # type: ignore
+    spinbox.delete(0, tk.END)
     spinbox.insert(0, "100")
 
-def start_logic() -> None:
-    print("Start der logik")
-    print(spinbox.get(), "= value check 2")
-    task_logic.aufgaben_initialisieren(int(on_value_change()))
-    show_start_frame()
-    frame_generation.aufgaben_frame_generation(logicFrame, BTN_FONT)
-
-    #aufgaben_logik.aufgaben_anfangen_konsole()
-    #aufgaben_logik.statistik_ausgeben()
 
 def to_start() -> None:
     on_value_change()
-    print(spinbox.get(), "= value check 1")
-    aktiv = get_active()
-    if not aktiv  == []:
-        start_logic()
-    else:
-        messagebox.showerror("Fehlende Auswahl",
-                                "Es wurde kein Aufgabenbereich ausgewählt.")
+
+    if not get_active():
+        messagebox.showerror(
+            "Fehlende Auswahl",
+            "Bitte wähle mindestens eine Unterkategorie aus.",
+            parent=window,
+        )
+        return
+
+    start_logic()
 
 
-# Defining window
-window: tk.Tk = tk.Tk()
-window.update_idletasks()
+def start_logic() -> None:
+    """Initialisiert die Aufgaben und startet die erste Frage."""
+    try:
+        # Vorherige Frames und Aufgabendaten bereinigen, falls eine Runde
+        # erneut gestartet wird.
+        frame_generation.cancel_pending_after()
 
-# Spacing within the Window
-window.grid_rowconfigure(0, weight=2)
-window.grid_columnconfigure(0, weight=2)
-window.grid_rowconfigure(1, weight=3)
-window.grid_columnconfigure(1, weight=3)
+        for frame in frame_generation.statistik_frame_list:
+            frame.stats_hide()
 
-# Generating fullscreen with a little offset to avoid taskbar issues
-x_pos: int = -9
-y_pos: int = 0
-window.geometry(f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+{x_pos}+{y_pos}")
-
-# Window-settings
-window.minsize(1100, 650)
-window.bind("<Escape>", lambda e: set_fullscreen(window, False))
-window.bind("<F12>", lambda e: set_fullscreen(window, True))
-window.title("Rechtschreibtool")
-window.configure(bg=BG_COLOR) # backround Color to SRH Color
-
-icon_window_path = os.path.join(project_root, "assets", "srhIcon.ico" \
-"")
-window.iconbitmap(icon_window_path) # type: ignore
-
-icon_path = os.path.join(project_root, "assets", "srhIcon2.png")
-icon = tk.PhotoImage(file=icon_path)
-'''
-window.bind("<F4>", lambda event: show_color_picker())
-# ^ Hotkey for swaping Menu bc im genuinely about to crash out if i have to press Farbenwahl one more Time
-window.bind("<F3>", lambda event: back_to_main_frame())
-# ^ back to main Menu Hotkey
-'''
-# Changing between frames
-def show_start_frame() -> None:
-    logicFrame.grid(row=0, column=0, sticky=tk.NW)
-    SelectFrame.place_forget()
-
-def show_select_frame() -> None:
-    MenuFrame.grid_forget()
-    headline.grid_forget()
-    SelectFrame.place(x=0, y=0, relwidth=1, relheight=1)
-    MenuText.grid_forget()
-
-def back_to_main_frame() -> None:
-    MenuFrame.grid(row=0, column=0, rowspan=2, sticky=tk.NW)
-    SelectFrame.place_forget()
-    headline.grid(row=0,column=1, sticky=tk.N)
-    MenuText.grid(row=1,column=1, sticky=tk.NW)
-    logicFrame.grid_forget()
-    ColorPickerFrame.grid_forget()
-    
-    # Cancel any queued "next question" timer before tearing down the state,
-    # so it can't fire against the reset quiz and show an empty statistics frame.
-    frame_generation.cancel_pending_after()
-
-    try :
-        frame_generation.statistik_frame_list[-1].stats_hide()
-    except IndexError:
-        pass
-    for frame in frame_generation.aufgaben_frame_dict:
-        frame_generation.aufgaben_frame_dict[frame].hide()
-    frame_generation.reset()
-    task_logic.resetting()
-
-def set_fullscreen(win: tk.Tk, state: bool) -> None:
-    win.attributes("-fullscreen", state) # type: ignore
-
-def open_instruction_pdf() -> None:
-    project_root = os.path.dirname(os.path.dirname(__file__))
-    pdf_path = os.path.join(project_root, "assets", "A.pdf")
-    if sys.platform.startswith("win"):
-        os.startfile(pdf_path)
-
-def show_color_picker() -> None:
-    MenuFrame.grid_forget()
-    MenuText.grid_forget()
-    headline.grid_forget()
-    ColorPickerFrame.grid(row=0, column=0, sticky=tk.NW, ipadx=5)
-    ColorPickerBackFrame.grid(row=0, column=1, sticky=tk.NW, ipadx=5)
-    ColorExampleFrame.grid(row=1, column=3, sticky=tk.NW, ipadx=5)
-    ColorPickerButtonFrame.grid(row=1, column=1, sticky=tk.NSEW, ipadx=5, pady=30, padx=5)
-
-selected_bg_color = None
-selected_fg_color = None
-print(f"{selected_bg_color} (def None bg)")
-print(f"{selected_fg_color} (def None fg)")
-
-def pick_color_test_fg() -> None:
-    global selected_fg_color
-    color = colorchooser.askcolor()
-    if color[1]:
-        selected_fg_color = color[1]
-        print(f"{selected_fg_color} pick_color_test_fg")
-        for widget in ColorExampleFrame.winfo_children():
+        for frame in frame_generation.aufgaben_frame_dict.values():
             try:
-                widget.config(fg=selected_fg_color) # type: ignore
-            except tk.TclError:
+                frame.frame.grid_forget()
+            except (AttributeError, tk.TclError):
                 pass
 
-def pick_color_test_bg() -> None:
-    global selected_bg_color
-    color = colorchooser.askcolor(title="Farbe auswählen")
-    if color[1]:
-        selected_bg_color = color[1]
-        print(f"{selected_bg_color} pick_color_test_bg")
-        # Preview only
-        ColorExampleFrame.config(bg=selected_bg_color)
-        for widget in ColorExampleFrame.winfo_children():
-            widget.config(bg=selected_bg_color) # type: ignore
-        headline.config(bg=selected_bg_color, fg=selected_bg_color)
+        frame_generation.reset()
+        task_logic.resetting()
 
-def apply_color(widget: tk.Tk | tk.Widget, bg: str | None = None, fg: str | None = None) -> None:
+        task_logic.aufgaben_initialisieren(int(on_value_change()))
+
+        if not task_logic.zu_loesende_aufgaben_list:
+            messagebox.showwarning(
+                "Keine Aufgaben",
+                "Für die gewählten Bereiche wurden keine Aufgaben gefunden.",
+                parent=window,
+            )
+            task_logic.resetting()
+            return
+
+        _hide_content_frames()
+        logicFrame.grid(row=0, column=0, sticky="nsew")
+
+        # Abbrechen-Button und Übungsansicht werden im selben Frame angelegt.
+        frame_generation.aufgaben_frame_generation(logicFrame, BTN_FONT)
+
+    except Exception as exc:
+        messagebox.showerror(
+            "Fehler beim Start",
+            f"Die Übung konnte nicht gestartet werden:\n{exc}",
+            parent=window,
+        )
+
+
+def exit_program() -> None:
+    frame_generation.cancel_pending_after()
+    window.destroy()
+
+
+# ---------------------------------------------------------------------------
+# Auswahlansicht: Überschrift und Steuerelemente
+# ---------------------------------------------------------------------------
+
+select_header = tk.Frame(SelectFrame, bg=BG_COLOR)
+select_header.grid(
+    row=0,
+    column=0,
+    columnspan=3,
+    sticky="ew",
+    padx=24,
+    pady=(24, 0),
+)
+select_header.grid_columnconfigure(0, weight=1)
+
+create_label(
+    select_header,
+    "Aufgaben auswählen",
+    font=("Segoe UI", 22, "bold"),
+).grid(row=0, column=0, sticky="w")
+
+create_label(
+    select_header,
+    "Wähle deine Themen und die gewünschte Anzahl an Aufgaben.",
+    font=SUBTITLE_FONT,
+    fg=MUTED_COLOR,
+).grid(row=1, column=0, sticky="w", pady=(5, 0))
+
+create_button(
+    ButtonFrameSB,
+    "← Zurück",
+    show_home_frame,
+    bg=SURFACE_ALT_COLOR,
+).pack(anchor="w", fill="x")
+
+# Anzahl der Aufgaben
+settings_card = tk.Frame(
+    SpinBoxFrame,
+    bg=SURFACE_COLOR,
+    highlightbackground=BORDER_COLOR,
+    highlightthickness=1,
+)
+settings_card.pack(fill="x", anchor="n")
+settings_card.grid_columnconfigure((0, 1), weight=1)
+
+create_label(
+    settings_card,
+    "Umfang der Übung",
+    font=("Segoe UI", 14, "bold"),
+    bg=SURFACE_COLOR,
+).grid(row=0, column=0, columnspan=2, sticky="w", padx=16, pady=(18, 8))
+
+create_label(
+    settings_card,
+    "Aufgabenanzahl (1–100)",
+    font=SMALL_FONT,
+    fg=MUTED_COLOR,
+    bg=SURFACE_COLOR,
+).grid(row=1, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 8))
+
+
+# Eingabefeld mit eigenen, flachen Pfeil-Buttons
+spinbox_frame = tk.Frame(
+    settings_card,
+    bg=SURFACE_ALT_COLOR,
+    highlightbackground=BORDER_COLOR,
+    highlightthickness=1,
+)
+spinbox_frame.grid(
+    row=2,
+    column=0,
+    columnspan=2,
+    sticky="ew",
+    padx=16,
+    pady=(0, 12),
+)
+spinbox_frame.grid_columnconfigure(0, weight=1)
+
+spinbox = tk.Entry(
+    spinbox_frame,
+    width=8,
+    font=("Segoe UI", 15),
+    bg=SURFACE_ALT_COLOR,
+    fg=TEXT_COLOR,
+    insertbackground=TEXT_COLOR,
+    relief="flat",
+    bd=0,
+    highlightthickness=0,
+)
+spinbox.insert(0, "10")
+spinbox.grid(
+    row=0,
+    column=0,
+    sticky="ew",
+    padx=(10, 0),
+    pady=6,
+)
+
+arrow_frame = tk.Frame(
+    spinbox_frame,
+    bg=SURFACE_ALT_COLOR,
+)
+arrow_frame.grid(row=0, column=1, padx=5, pady=3)
+
+
+def change_task_count(amount):
     try:
-        if bg is not None and (isinstance(widget, (tk.Label, tk.Frame))
-                               or widget is window): # type: ignore
-            widget.config(bg=bg) # type: ignore
+        current = int(spinbox.get())
+    except ValueError:
+        current = 1
 
-        if fg is not None and isinstance(widget, tk.Label):
-            widget.config(fg=fg) # type: ignore
+    new_value = max(1, min(100, current + amount))
 
-    except Exception:
+    spinbox.delete(0, tk.END)
+    spinbox.insert(0, str(new_value))
+    on_value_change()
+
+
+def make_arrow(symbol, amount):
+    button = tk.Button(
+        arrow_frame,
+        text=symbol,
+        font=("Segoe UI", 9),
+        bg=SURFACE_ALT_COLOR,
+        fg=MUTED_COLOR,
+        activebackground=SURFACE_COLOR,
+        activeforeground=ACCENT_COLOR,
+        relief="flat",
+        bd=0,
+        highlightthickness=0,
+        width=3,
+        cursor="hand2",
+        command=lambda: change_task_count(amount),
+    )
+    button.pack(side="top", fill="x")
+
+    button.bind(
+        "<Enter>",
+        lambda event, b=button: b.configure(fg=ACCENT_COLOR),
+    )
+    button.bind(
+        "<Leave>",
+        lambda event, b=button: b.configure(fg=MUTED_COLOR),
+    )
+
+    return button
+
+
+make_arrow("▲", 1)
+make_arrow("▼", -1)
+
+
+create_button(
+    settings_card,
+    "10",
+    callback_value_10,
+).grid(row=3, column=0, sticky="ew", padx=(16, 4), pady=(0, 16))
+
+create_button(
+    settings_card,
+    "100",
+    callback_value_100,
+).grid(row=3, column=1, sticky="ew", padx=(4, 16), pady=(0, 16))
+
+create_button(
+    settings_card,
+    "Übung starten  →",
+    to_start,
+    bg=ACCENT_COLOR,
+    fg=WHITE,
+).grid(
+    row=4,
+    column=0,
+    columnspan=2,
+    sticky="ew",
+    padx=16,
+    pady=(0, 18),
+)
+
+# Auswahl der Kategorien
+field_checkbox = FieldCheckbox(CheckBoxFrameS)
+field_checkbox_widget = field_checkbox.create(SURFACE_COLOR)
+field_checkbox_widget.pack(fill="both", expand=True)
+
+
+# ---------------------------------------------------------------------------
+# Abbrechen-Schaltfläche in der Übungsansicht
+# ---------------------------------------------------------------------------
+
+
+logicFrame.grid_rowconfigure(1, weight=1)
+logicFrame.grid_columnconfigure(0, weight=1)
+
+create_button(
+    logicFrame,
+    "← Übung abbrechen",
+    back_to_main_frame,
+    bg=SURFACE_ALT_COLOR,
+).grid(
+    row=2,
+    column=0,
+    sticky="sw",
+    padx=24,
+    pady=20,
+)
+
+
+# ---------------------------------------------------------------------------
+# Nicht mehr verwendete Farbauswahl: Kompatibilitätsfunktionen
+# ---------------------------------------------------------------------------
+
+def open_instruction_pdf() -> None:
+    pdf_path = os.path.join(project_root, "assets", "A.pdf")
+
+    if not os.path.isfile(pdf_path):
+        messagebox.showerror(
+            "Datei nicht gefunden",
+            f"Die Anleitung wurde nicht gefunden:\n{pdf_path}",
+            parent=window,
+        )
+        return
+
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(pdf_path)
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.Popen(["open", pdf_path])
+        else:
+            import subprocess
+            subprocess.Popen(["xdg-open", pdf_path])
+    except (OSError, AttributeError) as exc:
+        messagebox.showerror(
+            "Datei konnte nicht geöffnet werden",
+            str(exc),
+            parent=window,
+        )
+
+
+def show_color_picker() -> None:
+    messagebox.showinfo(
+        "Farben",
+        "Die Farbauswahl ist im neuen Design nicht aktiviert.",
+        parent=window,
+    )
+
+
+def pick_color_test_fg() -> None:
+    return
+
+
+def pick_color_test_bg() -> None:
+    return
+
+
+def apply_color(
+    widget: tk.Tk | tk.Widget,
+    bg: str | None = None,
+    fg: str | None = None,
+) -> None:
+    try:
+        if bg is not None:
+            widget.configure(bg=bg)
+        if fg is not None:
+            widget.configure(fg=fg)
+    except tk.TclError:
         pass
 
     # Recurse through children
     for child in widget.winfo_children():
-        apply_color(child, bg=bg, fg=fg) # type: ignore
+        apply_color(child, bg=bg, fg=fg)
 
-def pick_color_all():
-    print(f"{selected_bg_color} pick_color_all")
-    if selected_bg_color is not None:
-        print("oi oi")
-        apply_color(window, bg=selected_bg_color)
-        print(BG_COLOR, "bg in all")
-    elif selected_fg_color is not None:
-        apply_color(window, fg=selected_fg_color)
-        headline.config(fg=BG_COLOR)
-    else:
-        print("omegalul")
-'''
-def reset_all_color(): #global
-    global BG_Farbe
-    default_bg = BG_Farbe
-    print(default_bg, "default")
-    headline.config(bg=default_bg, fg=default_bg)
-    def update_widgets_in_reset(widget):
-        if isinstance(widget, (Label, Frame)) or widget == window:
-            try:
-                widget.config(bg=default_bg)
 
-            except Exception:
-                print("Error xD")
-                pass
+def pick_color_all() -> None:
+    return
 
-        for child in widget.winfo_children():
-            update_widgets_in_reset(child)
-    update_widgets_in_reset(window)  # Start recursion here
 
-def reset_to_default_design(widget):
-    default_bg_white = "#ffffff"
-    ColorExampleFrame.config(bg=default_bg_white)
-    if isinstance(widget, (Label, Frame)):
-        try:
-            widget.config(bg=default_bg_white)
-            print("Troll lol lol lol lol loloho")
-        except Exception:
-            print("Error2 xD")
-            pass
-    for widget in ColorExampleFrame.winfo_children():
-        reset_to_default_design(widget)
+def reset_all_color() -> None:
+    window.configure(bg=BG_COLOR)
 
-def reset_and_default(widget):
-    reset_all_color()
-    for widget in ColorExampleFrame.winfo_children():
-        reset_to_default_design(widget)
-'''
-def reset_all_color():
-    global BG_COLOR
-    default_bg = BG_COLOR
-    print(default_bg, "default")
-    headline.config(bg=default_bg, fg=default_bg)
-    def update_widgets_in_reset(widget: tk.Widget) -> None:
-        if isinstance(widget, (tk.Label, tk.Frame)) or widget == window: # type: ignore
-            try:
-                widget.config(bg=default_bg) # type: ignore
-            except Exception:
-                pass
-        for child in widget.winfo_children(): # type: ignore
-            update_widgets_in_reset(child) # type: ignore
-    update_widgets_in_reset(window) # type: ignore
 
 def reset_to_default_design(widget: tk.Widget) -> None:
-    default_bg_white = "#ffffff"
-    ColorExampleFrame.config(bg=default_bg_white)
-    if isinstance(widget, (tk.Label, tk.Frame)):
-        try:
-            widget.config(bg=default_bg_white)
-        except Exception:
-            pass
-    for child in widget.winfo_children(): # type: ignore
-        reset_to_default_design(child) # type: ignore
+    return
+
 
 def reset_and_default(widget: tk.Widget) -> None:
     reset_all_color()
-    for child in ColorExampleFrame.winfo_children():
-        reset_to_default_design(child) # type: ignore
-
-# Frames
-##############################################################################
-# Main window frame
-MenuFrame = tk.Frame(window, bg=BG_COLOR)
-MenuFrame.grid(row=0, column=0, rowspan=2, sticky=tk.NW, ipadx=5)
-
-# Window for taskselection
-SelectFrame = tk.Frame(window, bg=BG_COLOR)
-
-# Frame for managing grid
-CheckBoxFrameS = tk.Frame(SelectFrame, bg=BG_COLOR)
-CheckBoxFrameS.grid(row=1, column=1,  sticky=tk.N)
-
-# Frame for managing grid
-ButtonFrameSB = tk.Frame(SelectFrame, bg=BG_COLOR)
-ButtonFrameSB.grid(row=0, column=0, sticky=tk.NW)
-
-# Frame for spinbox and buttons
-SpinBoxFrame: tk.Frame = tk.Frame(SelectFrame, bg=BG_COLOR)
-SpinBoxFrame.grid(row=1, column=2, rowspan=1, sticky=tk.NW)
-
-logicFrame  =   tk.Frame(window, bg=BG_COLOR)
-
-AufgabenFrameSeite = tk.Frame(window, bg=BG_COLOR)
-
-ColorPickerFrame = tk.Frame(window, bg=BG_COLOR)
-
-ColorPickerButtonFrame = tk.Frame(ColorPickerFrame, bg=BG_COLOR)
-
-ColorPickerBackFrame = tk.Frame(ColorPickerFrame, bg=BG_COLOR)
-
-ColorExampleFrame = tk.Frame(ColorPickerFrame, bg="#ffffff")
-
-statisticFrame = tk.Frame(window, bg=BG_COLOR)
-##############################################################################
-
-SelectFrame.grid_rowconfigure(0, weight=1)
-SelectFrame.grid_columnconfigure(0, weight=1)
-
-SelectFrame.grid_rowconfigure(1, weight=2)
-SelectFrame.grid_columnconfigure(1, weight=4)
-
-SelectFrame.grid_rowconfigure(2, weight=1)
-SelectFrame.grid_columnconfigure(2, weight=0)
-
-# Label for spacing
-voidLabel = tk.Label(SelectFrame, bg=BG_COLOR)
-voidLabel.grid(row=0, column=1, sticky=tk.NW)
-
-# Iconlabel
-iconLabel = tk.Label(MenuFrame, image=icon, bg=BG_COLOR)
-iconLabel.pack(anchor="w", pady=(5, 15), fill="x")
-
-# Adding a big title
-headline = tk.Label(window,
-                text="",
-                font=(BTN_FONT, BTN_FRONT_SIZE),
-                bg=BG_COLOR,
-                fg=BG_COLOR)
-
-headline.grid(row=0,column=1, sticky=tk.N)
-
-MenuText = tk.Label(window,
-                    text= f"Die offizielle und\n"         # Adding a Label with Text in the Center
-                        f"verbesserte Version\n"
-                        f"des Rechtschreibtools\n"
-                        f"der SRH Dresden",
-                font=(BTN_FONT, 35),
-                bg=BG_COLOR,
-                fg="#ffffff")
-
-MenuText.grid(row=1,column=1, sticky=tk.NW)
 
 
-#defining a function for a default button
-def create_button(
-        parent: tk.Widget, text: str, command: Callable[[], None], **kwargs: Any) -> tk.Button:
-    return tk.Button(
-        parent,
-        text=text,
-        font=(BTN_FONT, BTN_FRONT_SIZE),
-        bg=BTN_BG_COLOR,
-        fg=BTN_FG_COLOR,
-        activebackground="#f2f2f2",
-        activeforeground="#000000",
-        relief="solid",   # flat border instead of the 3D raised bevel (no shadow)
-        bd=1,
-        highlightthickness=0,
-        padx=20,
-        pady=10,
-        command=command,
-        **kwargs  # erlaubt extra Parameter wie grid/pack später
-    )
-
-# Button for starting the select options
-create_button(
-    MenuFrame,
-    "Start",
-    show_select_frame
-).pack(anchor="w", fill="x", pady=8)
-
-'''
-# Button to open the color picker
-Button(MenuFrame,
-        text="Farbwahl",
-        font=(BtnFontArt, BtnFontGroesse),
-        bg=Btn_BG_Farbe,
-        command=show_color_picker
-        ).pack(anchor="w",fill="x", pady=15)
-
-# Button to open the color picker
-create_button(
-    MenuFrame,
-    "Farbwahl",
-    not_ready
-).pack(anchor="w", fill="x", pady=8)
-'''
-
-# Button for going back to Main Menu
-create_button(
-    ButtonFrameSB,
-    "Zurück",
-    back_to_main_frame
-).pack(anchor="w", fill="x", pady=8)
-
-# Button for going back to Main Menu
-tk.Button(ColorPickerBackFrame,
-        text="Zurück",
-        font=(BTN_FONT, BTN_FRONT_SIZE),
-        bg=BTN_BG_COLOR,
-        fg=BTN_FG_COLOR,
-        activebackground="#f2f2f2",
-        activeforeground="#000000",
-        relief="solid",
-        bd=1,
-        highlightthickness=0,
-        command=back_to_main_frame,
-        ).grid(row=0, column=0, pady=15, padx=5)
-
-# Button for going back to Main Menu
-tk.Button(logicFrame,
-        text="Abbrechen",
-        font=(BTN_FONT, BTN_FRONT_SIZE),
-        bg=BTN_BG_COLOR,
-        fg=BTN_FG_COLOR,
-        activebackground="#f2f2f2",
-        activeforeground="#000000",
-        relief="solid",
-        bd=1,
-        highlightthickness=0,
-        command=back_to_main_frame,
-        ).grid(row=0, column=0, padx=5, pady=15)
-
-# Max 10 questions -> quickselct (logic)
-tk.Button(SpinBoxFrame,
-        text="10",
-        font=(BTN_FONT, BTN_FRONT_SIZE),
-        fg=BTN_FG_COLOR,
-        bg=BTN_BG_COLOR,
-        activebackground="#f2f2f2",
-        activeforeground="#000000",
-        relief="solid",
-        bd=1,
-        highlightthickness=0,
-        command=callback_value_10,
-        ).grid(row=3, column=0, padx=5, pady=15, ipadx=15)
-
-# Max 100 questions -> quickselct (logic)
-tk.Button(SpinBoxFrame,
-        text="100",
-        font=(BTN_FONT, BTN_FRONT_SIZE),
-        bg=BTN_BG_COLOR,
-        fg=BTN_FG_COLOR,
-        activebackground="#f2f2f2",
-        activeforeground="#000000",
-        relief="solid",
-        bd=1,
-        highlightthickness=0,
-        command=callback_value_100,
-        ).grid(row=3,
-            column=1,
-            padx=5,
-            pady=15)
-
-# Button for explaination of the programm (it opens the PDF in same folder as the files)
-#create_button(
-#    MenuFrame,
-#    "Erklärung",
-#    open_instruction_pdf
-#).pack(anchor="w", fill="x", pady=8)
-
-
-
-# sys exit
-create_button(
-    MenuFrame,
-    "Beenden",
-    sys.exit
-).pack(anchor="w", fill="x", pady=8)
-tk.Label(SpinBoxFrame,
-        bg="#E0470A",
-        fg="#ffffff",
-        text=f"Gib die Menge\n "
-            f"an Aufgaben an:\n "
-            f"(1-100)",
-        font=("Arial", 18)).grid(row=0,
-                                column=0,
-                                columnspan=2,
-                                pady=15,
-                                ipadx=13)
-
-# Spinbox
-spinbox = tk.Spinbox(SpinBoxFrame,
-                    from_=1,
-                    to=100,
-                    increment=1,
-                    width=10,
-                    font=("Arial", 20),
-                    relief="solid",   # flat border instead of the sunken 3D shadow
-                    bd=1,
-                    highlightthickness=0,
-                    command=on_value_change)
-
-spinbox.delete(0, tk.END) # type: ignore
-spinbox.insert(0, str(10))  # Setting default value to 10
-
-spinbox.grid(row=2,
-                column=0,
-                columnspan=2,
-                pady=15,
-                ipadx=23)
-
-tk.Button(SpinBoxFrame,
-        bg=BTN_BG_COLOR,
-        fg=BTN_FG_COLOR,
-        activebackground="#f2f2f2",
-        activeforeground="#000000",
-        text="Start",
-        relief="solid",
-        bd=1,
-        highlightthickness=0,
-        font=(BTN_FONT, BTN_FRONT_SIZE),
-        command=to_start).grid( row=4,
-                                column=0,
-                                columnspan=2,
-                                ipadx=50,
-                                padx=5,
-                                pady=15,)
-
-# Creating checkboxes
-FieldCheckbox(CheckBoxFrameS).create("#ffffff")
-
+# ---------------------------------------------------------------------------
+# Start
+# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     window.mainloop()
