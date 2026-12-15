@@ -1,5 +1,5 @@
 
-"""Einstiegspunkt des Rechtschreibtools."""
+"""Entry point of the spelling tool."""
 
 from __future__ import annotations
 
@@ -11,24 +11,24 @@ from program_logic.path import Path
 
 
 def main() -> None:
-    """Initialisiert die Programmlogik und startet die GUI."""
+    """Initializes the program logic and starts the GUI."""
 
-    # Projektpfade einrichten, damit die Module gefunden werden.
+    # Set up the project paths so the modules can be found.
     Path().setup_sys_path()
 
     from program_logic.json_loader import json_loader
     import program_logic.task_logic as task_logic
 
-    # JSON-Daten laden.
+    # Load the JSON data.
     json_loader.load_json()
 
-    # Aufgabenobjekte initialisieren.
+    # Initialize the task objects.
     task_logic.aufgaben_objekte_erstellen()
 
-    # GUI erst nach der Initialisierung laden.
+    # Load the GUI only after initialization.
     from gui.gui_new import window
 
-    # Hinweis anzeigen, falls der Katalog nicht vollständig geladen wurde.
+    # Show a notice if the catalogue could not be loaded completely.
     if json_loader.load_error:
         messagebox.showwarning(
             "Cache nicht verfügbar",
@@ -36,7 +36,7 @@ def main() -> None:
             parent=window,
         )
 
-    # GUI starten.
+    # Start the GUI.
     window.mainloop()
 
 
@@ -47,15 +47,15 @@ if __name__ == "__main__":
         print(f"Fehler beim Laden eines Moduls: {exc}", file=sys.stderr)
         raise
     except Exception as exc:
-        # Unerwartete Startfehler im Terminal sichtbar machen.
+        # Make unexpected start errors visible in the terminal.
         print(f"Fehler beim Starten des Rechtschreibtools: {exc}", file=sys.stderr)
         raise
 
 
 # ---------------------------------------------------------------------------
-# EXE erstellen
+# Building the EXE
 #
-# PyInstaller im Projektverzeichnis aufrufen:
+# Run PyInstaller from the project directory:
 #
 # python -m PyInstaller --clean --onefile --windowed ^
 #   --name "RechtschreibTool" ^
@@ -70,5 +70,5 @@ if __name__ == "__main__":
 #   --hidden-import "program_logic.task_logic" ^
 #   main.py
 #
-# Hinweis: Den Icon-Pfad nur verwenden, wenn die ICO-Datei existiert.
+# Note: only pass the icon path if the ICO file exists.
 # ---------------------------------------------------------------------------

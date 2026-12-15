@@ -1,5 +1,5 @@
 
-"""Moderne Kategorie- und Unterkategorienauswahl für das Rechtschreibtool."""
+"""Modern category and subcategory selection for the spelling tool."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ FONT_SMALL = (FONT_FAMILY, 10)
 
 
 # ---------------------------------------------------------------------------
-# Kompatibilität mit der bestehenden GUI
+# Compatibility with the existing GUI
 # ---------------------------------------------------------------------------
 
 ober_dict: dict[str, tk.IntVar] = {}
@@ -47,7 +47,7 @@ unter_id_dict: dict[str, dict[str, str]] = {}
 
 
 def get_active() -> list[str]:
-    """Gibt die IDs aller ausgewählten Unterkategorien zurück."""
+    """Returns the IDs of all selected subcategories."""
     aktive_ids: list[str] = []
 
     for kategorie, unterkategorien in unter_dict.items():
@@ -63,11 +63,11 @@ def get_active() -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Checkbox-Oberfläche
+# Checkbox interface
 # ---------------------------------------------------------------------------
 
 class FlatCheckbox(tk.Canvas):
-    """Minimalistische Checkbox, unabhängig vom Windows-Theme."""
+    """Minimalist checkbox, independent of the Windows theme."""
 
     def __init__(
         self,
@@ -174,10 +174,10 @@ class FieldCheckbox:
         self._empty_label: tk.Label | None = None
 
     def create(self, color: str = "#ffffff") -> tk.Frame:
-        """Erstellt die scrollbare Auswahl und gibt den äußeren Frame zurück."""
+        """Creates the scrollable selection and returns the outer frame."""
         global ober_dict, unter_dict, unter_id_dict
 
-        # Alte globale Auswahlzustände nicht in die neue Instanz übernehmen.
+        # Do not carry old global selection states over into the new instance.
         ober_dict.clear()
         unter_dict.clear()
         unter_id_dict.clear()
@@ -269,7 +269,7 @@ class FieldCheckbox:
             highlightthickness=0,
             bd=0,
         )
-        # Unsichtbare Scrollleiste: Scrollen bleibt über das Mausrad möglich.
+        # Invisible scrollbar: scrolling still works with the mouse wheel.
         self._canvas.configure(yscrollcommand=None)
 
         self._canvas.grid(
@@ -326,12 +326,12 @@ class FieldCheckbox:
         return container
 
     # ------------------------------------------------------------------
-    # Aufbau der Kategorien
+    # Building the categories
     # ------------------------------------------------------------------
 
     
     def _create_category(self, category: object) -> None:
-        """Erstellt eine flache Kategorie-Karte samt Unterkategorien."""
+        """Creates a flat category card including its subcategories."""
         if self._inner_frame is None:
             return
 
@@ -358,7 +358,7 @@ class FieldCheckbox:
 
         self.subcategory_labels[category_name] = {}
 
-        # Flacher, schmaler Auf-/Zuklapp-Pfeil
+        # Flat, narrow expand/collapse arrow
         
         expand_button = tk.Button(
             category_frame,
@@ -419,7 +419,7 @@ class FieldCheckbox:
         )
         self.category_labels[category_name] = category_label
 
-        # Flache Checkbox ohne 3D-Rahmen
+        # Flat checkbox without 3D border
         category_var = ober_dict[category_name]
         category_checkbutton = FlatCheckbox(
             category_frame,
@@ -438,7 +438,7 @@ class FieldCheckbox:
         self.category_checkbuttons[category_name] = category_checkbutton
         self.checkbox_list.append(category_checkbutton)
 
-        # Unterkategorien mit leicht abgesetztem Hintergrund
+        # Subcategories with a slightly offset background
         subcategory_frame = tk.Frame(
             category_frame,
             bg=COLORS["surface_alt"],
@@ -467,7 +467,7 @@ class FieldCheckbox:
 
     @staticmethod
     def _parse_subcategory(subcategory: object) -> tuple[str, str]:
-        """Liest Name und ID aus einem Unterkategorie-Eintrag."""
+        """Reads name and ID from a subcategory entry."""
         if isinstance(subcategory, dict):
             name = (
                 subcategory.get("name")
@@ -507,7 +507,7 @@ class FieldCheckbox:
         row = tk.Frame(parent, bg=COLORS["surface_alt"])
         row.pack(fill="x", expand=True, padx=12, pady=2)
 
-        # Nur die linke Spalte wächst; die Checkbox bleibt ganz rechts.
+        # Only the left column grows, the checkbox stays on the far right.
         row.grid_columnconfigure(0, weight=1)
         row.grid_columnconfigure(1, weight=0)
 
@@ -560,7 +560,7 @@ class FieldCheckbox:
 
 
     # ------------------------------------------------------------------
-    # Auswahlverhalten
+    # Selection behavior
     # ------------------------------------------------------------------
 
     def _toggle_category(self, category: str) -> None:
@@ -606,7 +606,7 @@ class FieldCheckbox:
             self.subcategory_checkbuttons[category][name]._draw()
 
     def ausklappen(self, category: str) -> None:
-        """Blendet die Unterkategorien einer Kategorie ein oder aus."""
+        """Shows or hides the subcategories of a category."""
         subcategory_frame = self.frame_dict.get(category + "__subcategories")
         if subcategory_frame is None:
             return
@@ -626,11 +626,11 @@ class FieldCheckbox:
                 break
 
     # ------------------------------------------------------------------
-    # Suche und Scrollen
+    # Search and scrolling
     # ------------------------------------------------------------------
 
     def _filter_categories(self, *_args: object) -> None:
-        """Filtert Kategorien und Unterkategorien nach dem Suchtext."""
+        """Filters categories and subcategories by the search text."""
         if self._inner_frame is None:
             return
 
@@ -658,8 +658,8 @@ class FieldCheckbox:
                 category_frame.pack_forget()
 
             if query and visible and not category_matches:
-                # Bei einem Treffer in einer Unterkategorie automatisch
-                # ausklappen, damit der Treffer direkt sichtbar wird.
+                # Expand automatically on a match in a subcategory
+                # so the match is visible right away.
                 if not self.ausgeklappt_dict.get(category, False):
                     self.ausklappen(category)
 
@@ -695,7 +695,7 @@ class FieldCheckbox:
             )
 
     def _bind_mousewheel(self, widget: tk.Widget) -> None:
-        """Bindet Mausrad-Scrollen an die scrollbare Kategorienliste."""
+        """Binds mouse wheel scrolling to the scrollable category list."""
         widget.bind("<Enter>", self._activate_mousewheel)
         widget.bind("<Leave>", self._deactivate_mousewheel)
 

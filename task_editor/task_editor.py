@@ -1,17 +1,21 @@
 import json
 import os
 import sys
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import requests
-from datetime import datetime
-# used for pushing repo via subprocess
-import subprocess
-import shutil
-# both used for handling file permissions during cleanup of temp repos
-import stat
-import time
 # regex pattern used for finding the predecessor id for auto-id generation
 import re
+import shutil
+
+# both used for handling file permissions during cleanup of temp repos
+import stat
+
+# used for pushing repo via subprocess
+import subprocess
+import time
+from datetime import datetime
+
+import requests
 from dtos import *
 from program_logic.path import Path
 

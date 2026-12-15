@@ -1,14 +1,15 @@
-# Currently, tasks must be manually edited and pushed to
-# [https://github.com/orphcvs/Aufgabenkatalog/tree/main]
-# as the editor is not yet implemented
-# However, version checking and auto-update on program startup work when changes are made
+# Tasks are edited via the task-editor, and currently pushed to
+# [https://github.com/orphcvs/Aufgabenkatalog/tree/main] -> which changes when an official Account is used.
 
-import requests
 import json
 import os
 from datetime import datetime
+
+import requests
 from dtos import *
+
 from program_logic.path import Path
+
 
 class VersionCheck:
     RAW_URL = "https://raw.githubusercontent.com/orphcvs/Aufgabenkatalog/main/Aufgabenkatalog.json"
@@ -76,8 +77,3 @@ if __name__ == "__main__":
     print("\n" + "=" * 60)
     print(f"🔵 {len(task_data)} exercise areas\n" + "=" * 60 + "\n")
     input("Press Enter to exit...")
-
-# IMPORTANT: Versioning is currently local. Cache creation determines the version,
-# so different users might have identical tasks but different version numbers
-# ==> This can be fixed by automatically writing the version during commits via the editor,
-# ensuring the actual version is always displayed and stored on GitHub
