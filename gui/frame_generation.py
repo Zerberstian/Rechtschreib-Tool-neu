@@ -1,17 +1,20 @@
 
-"""Erzeugt Übungs- und Statistikansichten für das Rechtschreibtool."""
+"""Builds the practice and statistics views for the spelling tool."""
 
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tkinter as tk
-from tkinter import ttk
+from datetime import date
+from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 from typing import Any
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
-from program_logic import task_logic
+from program_logic import task_logic, word_export
 
 try:
     from matplotlib.figure import Figure
@@ -52,7 +55,7 @@ FONT_TITLE = (FONT_FAMILY, 20, "bold")
 
 
 # ---------------------------------------------------------------------------
-# Gemeinsamer Zustand
+# Shared state
 # ---------------------------------------------------------------------------
 
 aufgaben_frame_dict: dict[int, "AufgabenFrame"] = {}
@@ -65,7 +68,7 @@ _pending_after_widget: tk.Misc | None = None
 
 
 def cancel_pending_after() -> None:
-    """Bricht eine eventuell geplante Weiterleitung zur nächsten Aufgabe ab."""
+    """Cancels a pending switch to the next task, if there is one."""
     global _pending_after_id, _pending_after_widget
 
     if _pending_after_id is not None and _pending_after_widget is not None:
@@ -85,7 +88,7 @@ def _style_button(
     foreground: str = COLORS["text"],
     active_background: str | None = None,
 ) -> None:
-    """Vereinheitlicht das Aussehen klassischer Tkinter-Buttons."""
+    """Gives classic Tkinter buttons a uniform look."""
     button.configure(
         font=FONT_BUTTON,
         bg=background,
@@ -104,7 +107,7 @@ def _style_button(
 
 
 def _make_card(master: tk.Misc) -> tk.Frame:
-    """Erzeugt eine einheitliche Inhaltskarte."""
+    """Creates a uniform content card."""
     return tk.Frame(
         master,
         bg=COLORS["surface"],
@@ -138,12 +141,22 @@ def _make_label(
 
 
 def _safe_text(value: Any) -> str:
-    """Stellt sicher, dass Textelemente immer einen String erhalten."""
+    """Makes sure text elements always receive a string."""
     return str(value) if value is not None else ""
 
 
+# Catalogue texts mark bold parts with **...** (sometimes ***...***)
+_BOLD_MARKUP = re.compile(r"\*{2,3}(.+?)\*{2,3}")
+
+
+def _insert_formatted(widget: tk.Text, text: str, *tags: str) -> None:
+    """Inserts text into a Text widget and renders **...** with the "bold" tag."""
+    for index, part in enumerate(_BOLD_MARKUP.split(text)):
+        widget.insert("end", part, (*tags, "bold") if index % 2 else tags)
+
+
 # ---------------------------------------------------------------------------
-# Statistik
+# Statistics
 # ---------------------------------------------------------------------------
 
 class StatistikFrame:
@@ -151,7 +164,8 @@ class StatistikFrame:
         self,
         master: tk.Misc,
         font: str,
-        stats: tuple[list[str], list[str], list[str], str],
+        stats: tuple[list[str], list[str], list[str], str,
+                     list[tuple[str, str, str, str, bool]]],
     ) -> None:
         self.master = master
         self.font = font
@@ -161,6 +175,16 @@ class StatistikFrame:
         self.falsche = stats[1]
         self.korrigierte = stats[2]
         self.gesamt_text = stats[3]
+        self.wortliste = stats[4]
+
+        # Only the first attempt per task counts
+        self.anzahl = len(self.wortliste)
+        self.anzahl_richtig = sum(1 for zeile in self.wortliste if zeile[4])
+        self.anzahl_falsch = self.anzahl - self.anzahl_richtig
+        self.prozent_richtig, self.prozent_falsch = task_logic.prozente(
+            self.anzahl_richtig,
+            self.anzahl,
+        )
 
         self.frame = tk.Frame(master, bg=COLORS["background"])
         self.frame.grid_columnconfigure(0, weight=1)
@@ -200,6 +224,7 @@ class StatistikFrame:
         self._create_summary(content)
         self._create_error_list(content)
         self._create_chart(content)
+        self._create_export(content)
 
     def _create_summary(self, master: tk.Misc) -> None:
         summary = _make_card(master)
@@ -227,9 +252,17 @@ class StatistikFrame:
         )
 
         values = [
-            ("Richtig", len(self.richtige), COLORS["correct"]),
-            ("Falsch", len(self.falsche), COLORS["wrong"]),
-            ("Korrigiert", len(self.korrigierte), COLORS["warning"]),
+            (
+                f"{self.anzahl_richtig} von {self.anzahl} richtig",
+                f"{self.prozent_richtig} %",
+                COLORS["correct"],
+            ),
+            (
+                f"{self.anzahl_falsch} von {self.anzahl} falsch",
+                f"{self.prozent_falsch} %",
+                COLORS["wrong"],
+            ),
+            ("davon korrigiert", len(self.korrigierte), COLORS["warning"]),
         ]
 
         for column, (label, value, color) in enumerate(values):
@@ -303,7 +336,14 @@ class StatistikFrame:
             spacing1=3,
             spacing3=8,
             state="normal",
+            cursor="arrow",
+            takefocus=0,
         )
+
+        # Answers must not be selectable or copyable,
+        # results are handed in via the Word document
+        self.error_text.bind("<Button-1>", lambda event: "break")
+        self.error_text.bind("<B1-Motion>", lambda event: "break")
 
        
         scrollbar = tk.Canvas(
@@ -357,6 +397,10 @@ class StatistikFrame:
             "answer",
             foreground=COLORS["muted"],
         )
+        self.error_text.tag_configure(
+            "bold",
+            font=(FONT_FAMILY, FONT_BODY[1], "bold"),
+        )
 
         if not self.falsche:
             self.error_text.insert(
@@ -367,7 +411,7 @@ class StatistikFrame:
         else:
             for index, eintrag in enumerate(self.falsche, start=1):
                 self.error_text.insert("end", f"Aufgabe {index}\n", "heading")
-                self.error_text.insert("end", f"{eintrag}\n")
+                _insert_formatted(self.error_text, f"{eintrag}\n")
 
         self.error_text.configure(state="disabled")
 
@@ -392,19 +436,14 @@ class StatistikFrame:
             ).grid(row=1, column=0, sticky="nw", padx=16, pady=16)
             return
 
-        richtige = len(self.richtige)
-        falsche = len(self.falsche)
-        korrigierte = len(self.korrigierte)
-
         fig = Figure(figsize=(4, 3.5), dpi=100, facecolor=COLORS["surface"])
         ax = fig.add_subplot(111)
         ax.set_facecolor(COLORS["surface"])
 
-        werte = [richtige, korrigierte, falsche]
-        labels = ["Richtig", "Korrigiert", "Falsch"]
+        werte = [self.prozent_richtig, self.prozent_falsch]
+        labels = ["Richtig", "Falsch"]
         farben = [
             COLORS["correct"],
-            COLORS["warning"],
             COLORS["wrong"],
         ]
 
@@ -420,7 +459,17 @@ class StatistikFrame:
             )
             ax.set_axis_off()
         else:
-            ax.barh(labels, werte, color=farben, height=0.55)
+            balken = ax.barh(labels, werte, color=farben, height=0.55)
+            ax.bar_label(
+                balken,
+                labels=[f"{wert} %" for wert in werte],
+                padding=4,
+                color=COLORS["text"],
+            )
+            # Leave room on the right so the label still fits at 100 %
+            ax.set_xlim(0, 118)
+            ax.set_xticks([0, 25, 50, 75, 100])
+            ax.xaxis.set_major_formatter(lambda wert, _: f"{wert:.0f} %")
             ax.tick_params(axis="x", colors=COLORS["muted"])
             ax.tick_params(axis="y", colors=COLORS["text"])
             ax.spines["top"].set_visible(False)
@@ -442,6 +491,110 @@ class StatistikFrame:
             pady=(0, 12),
         )
 
+    def _create_export(self, master: tk.Misc) -> None:
+        card = _make_card(master)
+        card.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        card.grid_columnconfigure(1, weight=1)
+
+        _make_label(
+            card,
+            "Ergebnis speichern",
+            font=FONT_SUBTITLE,
+        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=18, pady=(16, 4))
+
+        _make_label(
+            card,
+            "Trage deinen Namen ein und speichere die Auswertung mit der "
+            "Wortliste als Word-Datei. Der Name wird nirgends gespeichert.",
+            color=COLORS["muted"],
+            wraplength=1000,
+        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 12))
+
+        _make_label(card, "Name").grid(
+            row=2,
+            column=0,
+            sticky="w",
+            padx=(18, 10),
+            pady=(0, 16),
+        )
+
+        self.name_entry = tk.Entry(
+            card,
+            font=(FONT_FAMILY, 12),
+            bg=COLORS["surface_alt"],
+            fg=COLORS["text"],
+            insertbackground=COLORS["text"],
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
+        )
+        self.name_entry.grid(row=2, column=1, sticky="ew", ipady=8, pady=(0, 16))
+        self.name_entry.bind("<Return>", lambda event: self._als_word_speichern())
+
+        button = tk.Button(
+            card,
+            text="Als Word speichern",
+            command=self._als_word_speichern,
+        )
+        _style_button(
+            button,
+            background=COLORS["accent"],
+            foreground=COLORS["white"],
+            active_background=COLORS["accent_hover"],
+        )
+        button.grid(row=2, column=2, sticky="e", padx=18, pady=(0, 16))
+
+    def _als_word_speichern(self) -> None:
+        name = self.name_entry.get().strip()
+        if not name:
+            messagebox.showwarning(
+                "Name fehlt",
+                "Bitte trage zuerst deinen Namen ein.",
+                parent=self.frame,
+            )
+            self.name_entry.focus_set()
+            return
+
+        heute = date.today()
+        # Strip characters Windows does not allow in file names
+        name_fuer_datei = re.sub(r'[\\/:*?"<>|]', "", name).strip() or "Auswertung"
+
+        pfad = filedialog.asksaveasfilename(
+            parent=self.frame,
+            title="Auswertung speichern",
+            defaultextension=".docx",
+            filetypes=[("Word-Dokument", "*.docx")],
+            initialfile=f"Rechtschreibung_{name_fuer_datei}_{heute:%Y-%m-%d}.docx",
+        )
+        if not pfad:
+            return
+
+        try:
+            word_export.speichern(pfad, name, heute, self.wortliste)
+        except ImportError:
+            messagebox.showerror(
+                "Word-Export nicht möglich",
+                "Für den Word-Export wird python-docx benötigt.",
+                parent=self.frame,
+            )
+            return
+        except OSError as error:
+            messagebox.showerror(
+                "Speichern fehlgeschlagen",
+                "Die Datei konnte nicht gespeichert werden. "
+                f"Ist sie vielleicht noch in Word geöffnet?\n\n{error}",
+                parent=self.frame,
+            )
+            return
+
+        messagebox.showinfo(
+            "Gespeichert",
+            f"Die Auswertung wurde gespeichert:\n{pfad}",
+            parent=self.frame,
+        )
+
     def stats_show(self) -> None:
         self.frame.grid(row=1, column=0, sticky="nsew")
 
@@ -450,7 +603,7 @@ class StatistikFrame:
 
 
 # ---------------------------------------------------------------------------
-# Einzelne Aufgaben
+# Single tasks
 # ---------------------------------------------------------------------------
 
 class AufgabenFrame:
@@ -469,7 +622,7 @@ class AufgabenFrame:
 
         self._create_header()
 
-        # Scrollbarer Bereich unterhalb der Überschrift
+        # Scrollable area below the heading
         scroll_container = tk.Frame(self.frame, bg=COLORS["background"])
         scroll_container.grid(row=1, column=0, sticky="nsew", padx=0, pady=0)
         scroll_container.grid_rowconfigure(0, weight=1)
@@ -572,7 +725,7 @@ class AufgabenFrame:
             ),
         )
 
-        # Mausrad-Scrollen unter Windows
+        # Mouse wheel scrolling on Windows
         self.canvas.bind_all(
             "<MouseWheel>",
             lambda event: self.canvas.yview_scroll(
@@ -633,28 +786,57 @@ class AufgabenFrame:
         aufgabenbeschreibung = _safe_text(self.aufgabe.aufgabenbeschreibung)
         uebungs_beschreibung = _safe_text(self.aufgabe.uebungs_beschreibung)
 
-        description = tk.Label(
-            card,
-            text=aufgabenbeschreibung,
-            font=(FONT_FAMILY, 17, "bold"),
-            fg=COLORS["text"],
-            bg=COLORS["surface"],
-            justify="left",
-            anchor="w",
-            wraplength=1300,
+        # Subfield explanation small on top, the actual task large below.
+        # A Text widget instead of a Label so **...** can be shown in bold.
+        # Like the former Label with wraplength=1000 it asks for the width of
+        # its longest line, at most 1000 px (measured bold to be safe).
+        body_font = tkfont.Font(font=FONT_BODY)
+        bold_font = tkfont.Font(font=(FONT_FAMILY, FONT_BODY[1], "bold"))
+        plain_text = _BOLD_MARKUP.sub(r"\1", aufgabenbeschreibung.strip())
+        longest_line = max(
+            (bold_font.measure(line) for line in plain_text.splitlines()),
+            default=0,
         )
-        description.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 10))
+
+        description = tk.Text(
+            card,
+            font=FONT_BODY,
+            fg=COLORS["muted"],
+            bg=COLORS["surface"],
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            padx=0,
+            pady=0,
+            wrap="word",
+            cursor="arrow",
+            takefocus=0,
+            height=1,
+            width=min(1000, longest_line) // body_font.measure("0") + 1,
+        )
+        description.tag_configure("bold", font=(FONT_FAMILY, FONT_BODY[1], "bold"))
+        _insert_formatted(description, aufgabenbeschreibung.strip())
+        description.configure(state="disabled")
+        description.bind("<Button-1>", lambda event: "break")
+        description.bind("<B1-Motion>", lambda event: "break")
+
+        def fit_height(event: tk.Event) -> None:
+            lines = description.count("1.0", "end", "displaylines") or (0,)
+            description.configure(height=max(1, lines[0]))
+
+        description.bind("<Configure>", fit_height)
+        description.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 14))
 
         if uebungs_beschreibung:
             detail = tk.Label(
                 card,
                 text=uebungs_beschreibung,
-                font=FONT_BODY,
-                fg=COLORS["muted"],
+                font=(FONT_FAMILY, 20, "bold"),
+                fg=COLORS["text"],
                 bg=COLORS["surface"],
                 justify="left",
                 anchor="w",
-                wraplength=1000,
+                wraplength=1300,
             )
             detail.grid(row=2, column=0, sticky="ew", padx=20, pady=(0, 18))
         else:
@@ -671,10 +853,26 @@ class AufgabenFrame:
             font=FONT_SUBTITLE,
         ).grid(row=0, column=0, sticky="w", padx=20, pady=(18, 12))
 
+        # Special tasks (word split into letters, sentence split into words) are laid out
+        # side by side so they still read as one word or sentence
+        speziell = self.aufgabe.speziell != "Nicht Speziell"
+        if speziell:
+            button_frame = tk.Frame(answers_card, bg=COLORS["surface"])
+            button_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 18))
+            abstand = 4 if self.aufgabe.speziell == "Speziell Wort" else 10
+            button_frame.bind(
+                "<Configure>",
+                lambda event: self._buttons_umbrechen(
+                    button_frame,
+                    event.width,
+                    abstand,
+                ),
+            )
+
         for index, antwort in enumerate(self.aufgabe.moeglichkeiten, start=1):
             button = tk.Button(
-                answers_card,
-                text=f"{index}.  {antwort}",
+                button_frame if speziell else answers_card,
+                text=antwort if speziell else f"{index}.  {antwort}",
                 anchor="w",
                 justify="left",
                 command=lambda answer_index=index: self.button_click(
@@ -684,19 +882,27 @@ class AufgabenFrame:
                 ),
             )
             _style_button(button)
-            button.configure(
-                wraplength=1300,
-                padx=12,
-                pady=7,
-            )
 
-            button.grid(
-                row=index,
-                column=0,
-                sticky="ew",
-                padx=20,
-                pady=(0, 8 if index < len(self.aufgabe.moeglichkeiten) else 18),
-            )
+            if speziell:
+                button.configure(
+                    font=(FONT_FAMILY, 16, "bold"),
+                    padx=10,
+                    pady=6,
+                )
+            else:
+                button.configure(
+                    wraplength=1300,
+                    padx=12,
+                    pady=7,
+                )
+
+                button.grid(
+                    row=index,
+                    column=0,
+                    sticky="ew",
+                    padx=20,
+                    pady=(0, 8 if index < len(self.aufgabe.moeglichkeiten) else 18),
+                )
 
             button.bind(
                 "<Enter>",
@@ -707,6 +913,19 @@ class AufgabenFrame:
                 lambda event, b=button: self._on_button_hover(b, False),
             )
             self.buttons.append(button)
+
+    def _buttons_umbrechen(self, frame: tk.Frame, breite: int, abstand: int) -> None:
+        """Lays the buttons out like running text and wraps when out of space."""
+        x = y = zeilenhoehe = 0
+        for button in self.buttons:
+            button_breite = button.winfo_reqwidth()
+            if x and x + button_breite > breite:
+                x = 0
+                y += zeilenhoehe + abstand
+            button.place(x=x, y=y)
+            x += button_breite + abstand
+            zeilenhoehe = max(zeilenhoehe, button.winfo_reqheight())
+        frame.configure(height=y + zeilenhoehe)
 
     @staticmethod
     def _on_button_hover(button: tk.Button, hovered: bool) -> None:
@@ -726,7 +945,7 @@ class AufgabenFrame:
         aufgabe: Any,
         frame_id: int,
     ) -> None:
-        """Wertet die Antwort aus und zeigt die Rückmeldung."""
+        """Checks the answer and shows the feedback."""
         global _pending_after_id, _pending_after_widget
 
         if self.answered:
@@ -786,7 +1005,7 @@ class AufgabenFrame:
         _pending_after_id = self.frame.after(1400, self.warten)
 
     def warten(self) -> None:
-        """Zeigt die nächste Aufgabe oder die Statistik an."""
+        """Shows the next task or the statistics."""
         global _pending_after_id, _pending_after_widget
 
         _pending_after_id = None
@@ -797,11 +1016,11 @@ class AufgabenFrame:
 
 
 # ---------------------------------------------------------------------------
-# Öffentliche Funktionen für die Haupt-GUI
+# Public functions for the main GUI
 # ---------------------------------------------------------------------------
 
 def aufgaben_frame_generation(master: tk.Misc, font: str) -> None:
-    """Erstellt die nächste Aufgabe oder nach Abschluss die Statistik."""
+    """Creates the next task, or the statistics once all tasks are done."""
     if len(aufgaben_frame_dict) >= len(task_logic.zu_loesende_aufgaben_list):
         reset()
         statistik_frame_generation(master, font)
@@ -814,7 +1033,7 @@ def aufgaben_frame_generation(master: tk.Misc, font: str) -> None:
 
 
 def statistik_frame_generation(master: tk.Misc, font: str) -> None:
-    """Erstellt die Statistikansicht und setzt die Aufgabenlogik zurück."""
+    """Creates the statistics view and resets the task logic."""
     stats = task_logic.statistik_ausgeben()
     frame = StatistikFrame(master, font, stats)
     statistik_frame_list.append(frame)
@@ -824,6 +1043,6 @@ def statistik_frame_generation(master: tk.Misc, font: str) -> None:
 
 
 def reset() -> None:
-    """Setzt die Liste der Aufgabenframes zurück."""
+    """Resets the list of task frames."""
     cancel_pending_after()
     aufgaben_frame_dict.clear()
