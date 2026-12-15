@@ -54,6 +54,12 @@ class JsonLoader:
                 for subfield in self._subfields() if subfield.subfield_id in ids
                 for task in subfield.tasks]
 
+    # Lists the titles of the "Teilgebiete" matched by their unique ids, in catalogue order
+    def list_subfield_titles(self, subfield_ids: list[str]) -> list[str]:
+        ids = set(subfield_ids)
+        return [subfield.title
+                for subfield in self._subfields() if subfield.subfield_id in ids]
+
     # Lists the task ids of the whole catalogue
     def list_all_tasks(self) -> list[str]:
         return [task.task_id
