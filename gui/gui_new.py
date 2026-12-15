@@ -1,21 +1,24 @@
 
-"""Hauptfenster des Rechtschreibtools."""
+"""Main window of the spelling tool."""
 
 from __future__ import annotations
 
 import os
 import sys
 import tkinter as tk
+from collections.abc import Callable
+from tkinter import font as tkfont
 from tkinter import messagebox
-from typing import Callable, Any
+from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 project_root = os.path.dirname(os.path.dirname(__file__))
 
 from program_logic import task_logic
-from gui.field_checkbox import FieldCheckbox, get_active
-from gui import frame_generation
+from program_logic.json_loader import json_loader
 
+from gui import frame_generation
+from gui.field_checkbox import FieldCheckbox, get_active
 
 # ---------------------------------------------------------------------------
 # Design
@@ -43,7 +46,7 @@ SMALL_FONT = ("Segoe UI", 10)
 
 
 # ---------------------------------------------------------------------------
-# Fenster
+# Window
 # ---------------------------------------------------------------------------
 
 window: tk.Tk = tk.Tk()
@@ -73,7 +76,7 @@ window.bind("<F12>", lambda event: set_fullscreen(window, True))
 
 
 # ---------------------------------------------------------------------------
-# Allgemeine UI-Helfer
+# General UI helpers
 # ---------------------------------------------------------------------------
 
 def create_button(
@@ -82,7 +85,7 @@ def create_button(
     command: Callable[[], None],
     **kwargs: Any,
 ) -> tk.Button:
-    """Erzeugt einen einheitlich gestalteten Button."""
+    """Creates a uniformly styled button."""
     background = kwargs.pop("bg", SURFACE_ALT_COLOR)
     foreground = kwargs.pop("fg", TEXT_COLOR)
 
@@ -148,7 +151,7 @@ def exit_program():
         frame_generation.cancel_pending_after()
         window.destroy()
 # ---------------------------------------------------------------------------
-# Layout: Seitenleiste und Inhaltsbereich
+# Layout: sidebar and content area
 # ---------------------------------------------------------------------------
 
 MenuFrame = tk.Frame(window, bg=SIDEBAR_COLOR, width=235)
@@ -160,7 +163,7 @@ ContentFrame.grid(row=0, column=1, sticky="nsew")
 ContentFrame.grid_rowconfigure(0, weight=1)
 ContentFrame.grid_columnconfigure(0, weight=1)
 
-# Die Namen bleiben für Kompatibilität mit den bisherigen GUI-Modulen erhalten.
+# The names are kept for compatibility with the existing GUI modules.
 SelectFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
 logicFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
 AufgabenFrameSeite = tk.Frame(ContentFrame, bg=BG_COLOR)
@@ -170,7 +173,7 @@ ColorPickerBackFrame = tk.Frame(ColorPickerFrame, bg=BG_COLOR)
 ColorExampleFrame = tk.Frame(ColorPickerFrame, bg=SURFACE_COLOR)
 statisticFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
 
-# Kompatibilitäts-Frames für die vorhandene Aufgaben-Auswahl
+# Compatibility frames for the existing task selection
 SelectFrame.grid_rowconfigure(0, weight=1)
 SelectFrame.grid_columnconfigure(0, weight=1)
 
@@ -187,40 +190,54 @@ CheckBoxFrameS.grid(row=1, column=1, sticky="nsew", padx=20, pady=20)
 SpinBoxFrame = tk.Frame(SelectFrame, bg=BG_COLOR)
 SpinBoxFrame.grid(row=1, column=2, sticky="n", padx=(0, 24), pady=20)
 
-# Hauptmenü-Inhalte
+# Main menu content
 
-# Logo und Titelbereich
-# Logo und Titelbereich
+# Logo and title area
 logo_frame = tk.Frame(MenuFrame, bg=SIDEBAR_COLOR)
 logo_frame.pack(
     side="top",
     fill="x",
     padx=12,
-    pady=(35, 35),
+    pady=(35, 0),
 )
+
+# Logo with the version of the loaded task catalogue next to it
+logo_row = tk.Frame(logo_frame, bg=SIDEBAR_COLOR)
+# padx lines the "s" up with the "R" of the title below (label border, padding, side bearing)
+logo_row.pack(anchor="w", padx=(5, 0), pady=(0, 22))
 
 if icon is not None:
     iconLabel = tk.Label(
-        logo_frame,
+        logo_row,
         image=icon,
         bg=SIDEBAR_COLOR,
         bd=0,
         highlightthickness=0,
     )
-    iconLabel.pack(
-        side="top",
-        anchor="center",
-        pady=(0, 22),
-    )
 else:
     iconLabel = tk.Label(
-        logo_frame,
+        logo_row,
         text="SRH",
         font=("Segoe UI", 23, "bold"),
         fg=ACCENT_COLOR,
         bg=SIDEBAR_COLOR,
     )
-    iconLabel.pack(anchor="center", pady=(0, 22))
+iconLabel.pack(side="left")
+
+# Version 0 means no catalogue was loaded
+if json_loader.catalogue.version:
+    version_font = ("Segoe UI", 16)
+    logo_baseline = 15 if icon is not None else 0
+    descent = tkfont.Font(font=version_font).metrics("descent")
+    create_label(
+        logo_row,
+        f"v{json_loader.catalogue.version}",
+        font=version_font,
+        fg=ACCENT_COLOR,
+        bg=SIDEBAR_COLOR,
+        bd=0,
+        pady=0,
+    ).pack(side="left", anchor="s", padx=(6, 0), pady=(0, max(0, logo_baseline - descent + 1)))
 
 create_label(
     logo_frame,
@@ -238,7 +255,13 @@ create_label(
     bg=SIDEBAR_COLOR,
 ).pack(anchor="center", fill="x", pady=(6, 0))
 
-# Menü
+tk.Frame(MenuFrame, bg=BORDER_COLOR, height=1).pack(
+    fill="x",
+    padx=20,
+    pady=(28, 28),
+)
+
+# Menu
 create_label(
     MenuFrame,
     "MENÜ",
@@ -278,7 +301,7 @@ create_button(
 
 
 # ---------------------------------------------------------------------------
-# Startseite
+# Home page
 # ---------------------------------------------------------------------------
 
 HomeFrame = tk.Frame(ContentFrame, bg=BG_COLOR)
@@ -329,7 +352,7 @@ create_button(
 
 
 # ---------------------------------------------------------------------------
-# Navigation zwischen Ansichten
+# Navigation between views
 # ---------------------------------------------------------------------------
 
 def _hide_content_frames() -> None:
@@ -350,7 +373,7 @@ def show_home_frame() -> None:
 
 
 def show_start_frame() -> None:
-    """Kompatibilität mit frame_generation: blendet die Auswahl aus."""
+    """Compatibility with frame_generation: hides the selection."""
     SelectFrame.grid_forget()
 
 
@@ -360,7 +383,7 @@ def show_select_frame() -> None:
 
 
 def back_to_main_frame() -> None:
-    """Beendet eine laufende Runde und kehrt zur Startseite zurück."""
+    """Ends a running round and returns to the home page."""
     frame_generation.cancel_pending_after()
 
     for frame in frame_generation.statistik_frame_list:
@@ -378,11 +401,11 @@ def back_to_main_frame() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Aufgabenmenge
+# Number of tasks
 # ---------------------------------------------------------------------------
 
 def on_value_change() -> str:
-    """Validiert die Spinbox-Eingabe und begrenzt sie auf 1 bis 100."""
+    """Validates the spinbox input and limits it to 1 to 100."""
     try:
         value = int(spinbox.get())
     
@@ -424,10 +447,10 @@ def to_start() -> None:
 
 
 def start_logic() -> None:
-    """Initialisiert die Aufgaben und startet die erste Frage."""
+    """Initializes the tasks and starts the first question."""
     try:
-        # Vorherige Frames und Aufgabendaten bereinigen, falls eine Runde
-        # erneut gestartet wird.
+        # Clean up previous frames and task data in case a round
+        # is started again.
         frame_generation.cancel_pending_after()
 
         for frame in frame_generation.statistik_frame_list:
@@ -456,7 +479,7 @@ def start_logic() -> None:
         _hide_content_frames()
         logicFrame.grid(row=0, column=0, sticky="nsew")
 
-        # Abbrechen-Button und Übungsansicht werden im selben Frame angelegt.
+        # Cancel button and practice view are created in the same frame.
         frame_generation.aufgaben_frame_generation(logicFrame, BTN_FONT)
 
     except Exception as exc:
@@ -473,7 +496,7 @@ def exit_program() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Auswahlansicht: Überschrift und Steuerelemente
+# Selection view: heading and controls
 # ---------------------------------------------------------------------------
 
 select_header = tk.Frame(SelectFrame, bg=BG_COLOR)
@@ -507,7 +530,7 @@ create_button(
     bg=SURFACE_ALT_COLOR,
 ).pack(anchor="w", fill="x")
 
-# Anzahl der Aufgaben
+# Number of tasks
 settings_card = tk.Frame(
     SpinBoxFrame,
     bg=SURFACE_COLOR,
@@ -533,7 +556,7 @@ create_label(
 ).grid(row=1, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 8))
 
 
-# Eingabefeld mit eigenen, flachen Pfeil-Buttons
+# Input field with custom flat arrow buttons
 spinbox_frame = tk.Frame(
     settings_card,
     bg=SURFACE_ALT_COLOR,
@@ -651,14 +674,14 @@ create_button(
     pady=(0, 18),
 )
 
-# Auswahl der Kategorien
+# Category selection
 field_checkbox = FieldCheckbox(CheckBoxFrameS)
 field_checkbox_widget = field_checkbox.create(SURFACE_COLOR)
 field_checkbox_widget.pack(fill="both", expand=True)
 
 
 # ---------------------------------------------------------------------------
-# Abbrechen-Schaltfläche in der Übungsansicht
+# Cancel button in the practice view
 # ---------------------------------------------------------------------------
 
 
@@ -680,7 +703,7 @@ create_button(
 
 
 # ---------------------------------------------------------------------------
-# Nicht mehr verwendete Farbauswahl: Kompatibilitätsfunktionen
+# Color picker no longer used: compatibility functions
 # ---------------------------------------------------------------------------
 
 def open_instruction_pdf() -> None:
