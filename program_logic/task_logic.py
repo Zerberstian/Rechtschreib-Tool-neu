@@ -1,7 +1,8 @@
-import sys
 import os
 import random
+import sys
 import tkinter as tk
+
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 from program_logic import *
 
@@ -46,7 +47,6 @@ class Aufgabe:
         else:
             return "Speziell Satz"
 
-# Skulldunno warum ich das Privat gemacht habe
     def set_wiederholt(self) -> None:
         if not self.__wiederholt:
             self.__wiederholt = True
@@ -191,29 +191,56 @@ def aufgaben_anfangen_konsole() -> None:
         print(aufgabe)
         aufgabe_bearbeiten_konsole(index, aufgaben_dict[aufgabe])
 
-def statistik_ausgeben() -> tuple[list[str], list[str], list[str], str]:
+def statistik_ausgeben() -> tuple[list[str], list[str], list[str], str,
+                                  list[tuple[str, str, str, str, bool]]]:
     """
     stats_der_richtigen()
     stats_der_falschen()
     stats_der_korrigierten()
     stats_gesamt()
+    stats_wortliste()
     resetting()
     """
     return (stats_der_richtigen(),
             stats_der_falschen(),
             stats_der_korrigierten(),
-            stats_gesamt())
+            stats_gesamt(),
+            stats_wortliste())
             #,resetting())
 
+# Percent right and wrong, always adding up to 100
+def prozente(richtig: int, gesamt: int) -> tuple[int, int]:
+    if not gesamt:
+        return 0, 0
+    prozent_richtig = round(richtig * 100 / gesamt)
+    return prozent_richtig, 100 - prozent_richtig
+
+# Only the first attempt counts, repeated tasks are not counted twice
 def stats_gesamt() -> str:
-    return(f"Aus {len(zu_loesende_aufgaben_list)} Aufgaben hast du "
-           f"{len(richtig_beantwortet)} Richtig, "
-           f"{len(falsch_beantwortet)
-              + (len(zu_loesende_aufgaben_list)
-                - len(richtig_beantwortet)
-                - len(falsch_beantwortet)
-                - len(korrigiert_beantwortet))}"
-            f" Falsch und {len(korrigiert_beantwortet)} Korrigiert")
+    gesamt = len(richtig_beantwortet) + len(falsch_beantwortet)
+    prozent_richtig, prozent_falsch = prozente(len(richtig_beantwortet), gesamt)
+    return (f"Von {gesamt} Aufgaben hast du {len(richtig_beantwortet)} richtig "
+            f"({prozent_richtig} %) und {len(falsch_beantwortet)} falsch "
+            f"({prozent_falsch} %) beantwortet. Davon hast du "
+            f"{len(korrigiert_beantwortet)} in der Wiederholung korrigiert.")
+
+# One row per task: (id, task, correct answer, first answer, correct?)
+def stats_wortliste() -> list[tuple[str, str, str, str, bool]]:
+    wortliste: list[tuple[str, str, str, str, bool]] = []
+    for uebung_id in dict.fromkeys(zu_loesende_aufgaben_list):
+        aufgabe = aufgaben_dict[uebung_id]
+        korrekte_antwort = aufgabe.moeglichkeiten[aufgabe.korrekt - 1]
+        if uebung_id in falsche_antwort_dict:
+            antwort = falsche_antwort_dict[uebung_id].antwort
+            richtig = False
+        elif uebung_id in richtig_beantwortet:
+            antwort = korrekte_antwort
+            richtig = True
+        else:
+            continue
+        wortliste.append((uebung_id, aufgabe.uebungs_beschreibung,
+                          korrekte_antwort, antwort, richtig))
+    return wortliste
 
 def stats_der_richtigen() -> list[str]:
     antworten_liste: list[str] = []
