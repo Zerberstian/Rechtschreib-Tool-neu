@@ -48,6 +48,7 @@ COLORS = {
 
 FONT_FAMILY = "Segoe UI"
 FONT_BODY = (FONT_FAMILY, 10)
+FONT_DESCRIPTION = (FONT_FAMILY, 12)
 FONT_SMALL = (FONT_FAMILY, 8)
 FONT_BUTTON = (FONT_FAMILY, 10, "bold")
 FONT_SUBTITLE = (FONT_FAMILY, 12, "bold")
@@ -790,8 +791,8 @@ class AufgabenFrame:
         # A Text widget instead of a Label so **...** can be shown in bold.
         # Like the former Label with wraplength=1000 it asks for the width of
         # its longest line, at most 1000 px (measured bold to be safe).
-        body_font = tkfont.Font(font=FONT_BODY)
-        bold_font = tkfont.Font(font=(FONT_FAMILY, FONT_BODY[1], "bold"))
+        body_font = tkfont.Font(font=FONT_DESCRIPTION)
+        bold_font = tkfont.Font(font=(*FONT_DESCRIPTION, "bold"))
         plain_text = _BOLD_MARKUP.sub(r"\1", aufgabenbeschreibung.strip())
         longest_line = max(
             (bold_font.measure(line) for line in plain_text.splitlines()),
@@ -800,7 +801,7 @@ class AufgabenFrame:
 
         description = tk.Text(
             card,
-            font=FONT_BODY,
+            font=FONT_DESCRIPTION,
             fg=COLORS["muted"],
             bg=COLORS["surface"],
             relief="flat",
@@ -814,7 +815,7 @@ class AufgabenFrame:
             height=1,
             width=min(1000, longest_line) // body_font.measure("0") + 1,
         )
-        description.tag_configure("bold", font=(FONT_FAMILY, FONT_BODY[1], "bold"))
+        description.tag_configure("bold", font=(*FONT_DESCRIPTION, "bold"))
         _insert_formatted(description, aufgabenbeschreibung.strip())
         description.configure(state="disabled")
         description.bind("<Button-1>", lambda event: "break")
