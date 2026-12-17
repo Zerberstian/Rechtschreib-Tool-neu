@@ -704,6 +704,8 @@ class AufgabenFrame:
             self.canvas,
             bg=COLORS["background"],
         )
+        # Cards take the visible width instead of growing past it
+        self.content_frame.grid_columnconfigure(0, weight=1)
 
         self.canvas_window = self.canvas.create_window(
             (0, 0),
@@ -840,6 +842,13 @@ class AufgabenFrame:
                 wraplength=1300,
             )
             detail.grid(row=2, column=0, sticky="ew", padx=20, pady=(0, 18))
+            # Wrap at the card width (minus padx and border), so long
+            # sentences are not cut off in small windows
+            card.bind(
+                "<Configure>",
+                lambda event: detail.configure(wraplength=max(1, event.width - 42)),
+                add="+",
+            )
         else:
             card.grid_rowconfigure(2, minsize=12)
 
