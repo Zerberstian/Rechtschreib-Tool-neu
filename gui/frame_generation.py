@@ -752,7 +752,7 @@ class AufgabenFrame:
 
         tk.Label(
             header,
-            text="Übung",
+            text=f"Übung {self.uebung_id}",
             font=FONT_TITLE,
             fg=COLORS["text"],
             bg=COLORS["background"],
