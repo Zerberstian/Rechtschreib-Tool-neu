@@ -1,5 +1,6 @@
-# Tasks are edited via the task-editor, and currently pushed to
-# [https://github.com/orphcvs/Aufgabenkatalog/tree/main] -> which changes when an official Account is used.
+# Tasks are edited via the task-editor and pushed to this GitHub repo (owner/name),
+# which changes when an official Account is used.
+CATALOGUE_REPO = "orphcvs/Aufgabenkatalog"
 
 import json
 import os
@@ -12,7 +13,7 @@ from program_logic.path import Path
 
 
 class VersionCheck:
-    RAW_URL = "https://raw.githubusercontent.com/orphcvs/Aufgabenkatalog/main/Aufgabenkatalog.json"
+    RAW_URL = f"https://raw.githubusercontent.com/{CATALOGUE_REPO}/main/Aufgabenkatalog.json"
 
     def __init__(self):
         self.cache_file = Path().cache_path()

@@ -579,7 +579,8 @@ class TaskGUI:
         else:
             messagebox.showwarning("Hochladen fehlgeschlagen",
                                    "Die Änderungen sind nur auf diesem Computer gespeichert. "
-                                   "Bitte Internetverbindung prüfen und erneut speichern.")
+                                   "Bitte Internetverbindung und die Zugangsdaten in\n"
+                                   f"{editor.credentials_path()}\nprüfen und erneut speichern.")
         return True
 
 if __name__ == "__main__":

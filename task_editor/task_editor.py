@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import sys
@@ -18,8 +19,7 @@ from datetime import datetime
 import requests
 from dtos import *
 from program_logic.path import Path
-
-# pip install GitPython (requirements.txt) - as Git is essential for automatically pushing the new version to GitHub
+from program_logic.version_check import CATALOGUE_REPO, VersionCheck
 
 def generate_auto_id(field_idx: int, subfield_idx: int, task_list: list[TaskDto]) -> str:
     # generating new ids based on the predecessor id
@@ -69,7 +69,7 @@ def credentials_notice() -> str:
     return ("Zum Veröffentlichen werden GitHub-Zugangsdaten benötigt.\n\n"
             f"1. {step_one}:\n{path}\n\n"
             "2. Unter https://github.com/settings/tokens einen Token mit Schreibrecht "
-            "auf orphcvs/Aufgabenkatalog erstellen.\n\n"
+            f"auf {CATALOGUE_REPO} erstellen.\n\n"
             "3. GitHub-Benutzername und Token eintragen:\n"
             '{"username": "github_name", "token": "ghp_..."}\n\n'
             "4. Die Datei speichern und hier erneut speichern.\n\n"
@@ -79,9 +79,6 @@ def load_credentials() -> ConfigDto:
     path = credentials_path()
 
     if not os.path.exists(path):
-        print(f"🔴 credentials.json nicht gefunden in: {path}")
-        print("📝 Erstelle Beispiel-Datei...")
-
         try:
             with open(path, 'w', encoding='utf-8') as f:
                 json.dump(EXAMPLE_CREDENTIALS.to_dict(), f, indent=2, ensure_ascii=False)
@@ -89,12 +86,7 @@ def load_credentials() -> ConfigDto:
             print(f"🔴 Beispiel-Datei konnte nicht erstellt werden: {e}")
             return ConfigDto(None, None)
 
-        print("✅ Beispiel-credentials.json erstellt!")
-        print("✏️  Bearbeite sie mit deinen echten GitHub-Daten:")
-        print("   1. GitHub Token: https://github.com/settings/tokens")
-        print("   2. 'repo' Permission aktivieren")
-        print("   3. Token in credentials.json einfügen")
-        print("⚠️ Gebe deine Credentials niemals weiter!")
+        print(credentials_notice())
         return ConfigDto(None, None) # no commit possible if no credentials provided
 
     try:
@@ -177,8 +169,7 @@ def __save_local(catalogue: CatalogueDto) -> None:
     print(f"📊 {count_tasks(new_catalogue)} Aufgaben")
 
 def __get_current_katalog() -> CatalogueDto | None:
-    remote_url = "https://raw.githubusercontent.com/orphcvs/Aufgabenkatalog/main/Aufgabenkatalog.json"
-    response = requests.get(remote_url, timeout=10)
+    response = requests.get(VersionCheck.RAW_URL, timeout=10)
     return CatalogueDto.from_dict(response.json())
 
 def __clone_git_repo(target_repo_path: str) -> None:
@@ -186,7 +177,7 @@ def __clone_git_repo(target_repo_path: str) -> None:
     clone_cmd = [
         'git', '-c', 'http.sslVerify=false', 'clone',
         '--depth=1', '--single-branch', '-b', 'main',
-        'https://github.com/orphcvs/Aufgabenkatalog.git',
+        f'https://github.com/{CATALOGUE_REPO}.git',
         target_repo_path
     ]
 
@@ -202,9 +193,20 @@ def __commit_git_repo(repo_path: str, username: str, commit_msg: str) -> None:
     subprocess.run(['git', '-C', repo_path, 'commit', '-m', commit_msg], check=True)
 
 def __push_git_repo(repo_path: str, username: str, token: str) -> None:
+    # Git reads no token from the environment by itself, so it is passed as an HTTP header
+    # via environment config (not visible in the process list or the repo's .git/config).
+    # The emptied credential.helper keeps a credential manager on the PC out of it,
+    # so only credentials.json counts.
+    auth = base64.b64encode(f"{username}:{token}".encode()).decode()
     push_env = os.environ.copy()
-    push_env['GIT_USERNAME'] = username
-    push_env['GIT_PASSWORD'] = token
+    push_env.update({
+        'GIT_TERMINAL_PROMPT': '0',
+        'GIT_CONFIG_COUNT': '2',
+        'GIT_CONFIG_KEY_0': 'http.https://github.com/.extraheader',
+        'GIT_CONFIG_VALUE_0': f'Authorization: Basic {auth}',
+        'GIT_CONFIG_KEY_1': 'credential.helper',
+        'GIT_CONFIG_VALUE_1': '',
+    })
     subprocess.run(['git', '-C', repo_path, 'push', 'origin', 'main'],
                     env=push_env, check=True, timeout=60)
 
