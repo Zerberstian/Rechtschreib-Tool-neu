@@ -17,7 +17,15 @@ def main() -> None:
     Path().setup_sys_path()
 
     from program_logic.json_loader import json_loader
+    from program_logic.version_check import VersionCheck
     import program_logic.task_logic as task_logic
+
+    # The version check prints emoji, which a redirected cp1252 output cannot encode.
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(errors="replace")
+
+    # Look for a newer task catalogue on every start, offline the cache is used.
+    VersionCheck().check_json_version()
 
     # Load the JSON data.
     json_loader.load_json()
