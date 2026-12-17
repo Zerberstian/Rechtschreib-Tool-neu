@@ -374,14 +374,24 @@ class StatistikFrame:
                 tags="thumb",
             )
 
-        def scroll_to_position(event):
+        drag = {"offset": 0.0}
+
+        def start_drag(event):
+            # Grabbing the thumb keeps it under the pointer, a click beside it jumps there
+            coords = scrollbar.coords("thumb")
+            on_thumb = bool(coords) and coords[1] <= event.y <= coords[3]
+            drag["offset"] = event.y - coords[1] if on_thumb else 0.0
+            drag_to(event)
+
+        def drag_to(event):
             height = scrollbar.winfo_height()
             if height > 0:
                 self.error_text.yview_moveto(
-                    max(0, min(1, event.y / height))
+                    max(0, min(1, (event.y - drag["offset"]) / height))
                 )
 
-        scrollbar.bind("<Button-1>", scroll_to_position)
+        scrollbar.bind("<Button-1>", start_drag)
+        scrollbar.bind("<B1-Motion>", drag_to)
 
         self.error_text.configure(yscrollcommand=update_scrollbar)
 
