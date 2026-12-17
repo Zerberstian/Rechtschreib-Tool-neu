@@ -574,7 +574,8 @@ class TaskGUI:
         elif result == "local":
             messagebox.showwarning("Nur lokal gespeichert",
                                    "Keine Zugangsdaten eingerichtet. Die Änderungen sind nur auf diesem Computer gespeichert "
-                                   "und werden beim nächsten Start des Rechtschreibtools mit Internet überschrieben.")
+                                   "und werden beim nächsten Start des Rechtschreibtools mit Internet überschrieben.\n\n"
+                                   + editor.credentials_notice())
         else:
             messagebox.showwarning("Hochladen fehlgeschlagen",
                                    "Die Änderungen sind nur auf diesem Computer gespeichert. "

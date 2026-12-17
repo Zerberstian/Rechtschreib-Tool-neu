@@ -51,20 +51,43 @@ def count_tasks(catalogue: CatalogueDto) -> int:
             total += len(subfield.tasks)
     return total
 
-def load_credentials() -> ConfigDto:
-    credentials_path = os.path.join(os.path.dirname(__file__), 'credentials.json')
+EXAMPLE_CREDENTIALS = ConfigDto(
+    username="dein_github_username",
+    token="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+)
 
-    if not os.path.exists(credentials_path):
-        print(f"🔴 credentials.json nicht gefunden in: {credentials_path}")
+def credentials_path() -> str:
+    # The exe looks beside itself, so the token never gets bundled into a build
+    if getattr(sys, "frozen", False):
+        return os.path.join(os.path.dirname(sys.executable), 'credentials.json')
+    return os.path.join(os.path.dirname(__file__), 'credentials.json')
+
+def credentials_notice() -> str:
+    path = credentials_path()
+    step_one = ("Diese Datei mit einem Texteditor öffnen" if os.path.exists(path)
+                else "Diese Datei anlegen")
+    return ("Zum Veröffentlichen werden GitHub-Zugangsdaten benötigt.\n\n"
+            f"1. {step_one}:\n{path}\n\n"
+            "2. Unter https://github.com/settings/tokens einen Token mit Schreibrecht "
+            "auf orphcvs/Aufgabenkatalog erstellen.\n\n"
+            "3. GitHub-Benutzername und Token eintragen:\n"
+            '{"username": "github_name", "token": "ghp_..."}\n\n'
+            "4. Die Datei speichern und hier erneut speichern.\n\n"
+            "Die Datei nie weitergeben, sie erlaubt Schreibzugriff auf den Aufgabenkatalog.")
+
+def load_credentials() -> ConfigDto:
+    path = credentials_path()
+
+    if not os.path.exists(path):
+        print(f"🔴 credentials.json nicht gefunden in: {path}")
         print("📝 Erstelle Beispiel-Datei...")
 
-        example_creds = ConfigDto(
-            username="dein_github_username",
-            token="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-            ).to_dict()
-
-        with open(credentials_path, 'w', encoding='utf-8') as f:
-            json.dump(example_creds, f, indent=2, ensure_ascii=False)
+        try:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(EXAMPLE_CREDENTIALS.to_dict(), f, indent=2, ensure_ascii=False)
+        except OSError as e:
+            print(f"🔴 Beispiel-Datei konnte nicht erstellt werden: {e}")
+            return ConfigDto(None, None)
 
         print("✅ Beispiel-credentials.json erstellt!")
         print("✏️  Bearbeite sie mit deinen echten GitHub-Daten:")
@@ -75,13 +98,17 @@ def load_credentials() -> ConfigDto:
         return ConfigDto(None, None) # no commit possible if no credentials provided
 
     try:
-        with open(credentials_path, 'r', encoding='utf-8') as f:
-            creds = json.load(f)
-        return ConfigDto.from_dict(creds)
+        with open(path, 'r', encoding='utf-8') as f:
+            creds = ConfigDto.from_dict(json.load(f))
     except (KeyError, json.JSONDecodeError) as e:
         print(f"🔴 credentials.json Formatfehler: {e}")
         print("Erwartet: {\"username\": \"deinname\", \"token\": \"ghp_...\"}")
         return ConfigDto(None, None)
+
+    # The untouched template counts as no credentials
+    if creds.token == EXAMPLE_CREDENTIALS.token or creds.username == EXAMPLE_CREDENTIALS.username:
+        return ConfigDto(None, None)
+    return creds
 
 def load_local_data() -> CatalogueDto:
     cache_file = Path().cache_path()
