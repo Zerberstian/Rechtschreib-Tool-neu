@@ -15,11 +15,12 @@ import stat
 import subprocess
 import time
 from datetime import datetime
+from typing import Callable
 
 import requests
 from dtos import *
 from program_logic.path import Path
-from program_logic.version_check import CATALOGUE_REPO, VersionCheck
+from program_logic.version_check import CATALOGUE_REPO, VERIFY_SSL, VersionCheck
 
 def generate_auto_id(field_idx: int, subfield_idx: int, task_list: list[TaskDto]) -> str:
     # generating new ids based on the predecessor id
@@ -56,11 +57,15 @@ EXAMPLE_CREDENTIALS = ConfigDto(
     token="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 )
 
-def credentials_path() -> str:
-    # The exe looks beside itself, so the token never gets bundled into a build
+def editor_dir() -> str:
+    # Writable folder for credentials.json and the temp repos. The exe uses its own folder,
+    # so the token is never bundled and no repo ends up in PyInstaller's temp folder.
     if getattr(sys, "frozen", False):
-        return os.path.join(os.path.dirname(sys.executable), 'credentials.json')
-    return os.path.join(os.path.dirname(__file__), 'credentials.json')
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(__file__)
+
+def credentials_path() -> str:
+    return os.path.join(editor_dir(), 'credentials.json')
 
 def credentials_notice() -> str:
     path = credentials_path()
@@ -110,9 +115,11 @@ def load_local_data() -> CatalogueDto:
     return CatalogueDto.create_empty()
 
 def save_and_commit(catalogue: CatalogueDto,
-                    repo_path_base: str ="temp_repo"
-                    ) -> str:
-    # returns "online" (published), "local" (no credentials)
+                    repo_path_base: str ="temp_repo",
+                    progress: Callable[[int, str], None] = lambda percent, step: None
+                    ) -> tuple[str, str]:
+    # returns the status and the error message of a failed upload:
+    # "online" (published), "local" (no credentials)
     # or "local_fallback" (upload failed, saved locally instead)
     creds = load_credentials()
 
@@ -120,21 +127,27 @@ def save_and_commit(catalogue: CatalogueDto,
     # the updated version does not work, as the katalog is only stored locally
     if not creds.username or not creds.token:
         __save_local(catalogue)
-        return "local"
+        return "local", ""
 
     username = creds.username
     token = creds.token
     try:
-        __upload_github(catalogue, username, token, repo_path_base)
-        return "online"
+        __upload_github(catalogue, username, token, repo_path_base, progress)
+        return "online", ""
     except subprocess.CalledProcessError as e:
-        print(f"🔴 Git Error: {e.stderr or str(e)}")
+        error = (e.stderr or str(e)).strip()
+        # GitHub rejected the token, so git asked for a login it is not allowed to prompt for
+        if 'could not read Username' in error:
+            error = ("GitHub hat die Zugangsdaten abgelehnt "
+                     f"(Token falsch, abgelaufen oder ohne Schreibrecht).\n{error}")
+        print(f"🔴 Git Error: {error}")
     except Exception as e:
-        print(f"🔴 Error: {e}")
+        error = str(e)
+        print(f"🔴 Error: {error}")
 
     # keeping the changes on this computer, so they are not lost when the editor is closed
     __save_local(catalogue)
-    return "local_fallback"
+    return "local_fallback", error
 
 def __create_new_katalog(katalog: CatalogueDto,
                   local_only: bool = True,
@@ -169,28 +182,37 @@ def __save_local(catalogue: CatalogueDto) -> None:
     print(f"📊 {count_tasks(new_catalogue)} Aufgaben")
 
 def __get_current_katalog() -> CatalogueDto | None:
-    response = requests.get(VersionCheck.RAW_URL, timeout=10)
+    response = requests.get(VersionCheck.RAW_URL, timeout=10, verify=VERIFY_SSL)
     return CatalogueDto.from_dict(response.json())
+
+# git is a console program, without this flag the windowed exe opens a terminal for every call
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 def __clone_git_repo(target_repo_path: str) -> None:
     print("🔄 Cloning fresh repo...")
     clone_cmd = [
-        'git', '-c', 'http.sslVerify=false', 'clone',
+        'git', '-c', f'http.sslVerify={str(VERIFY_SSL).lower()}', 'clone',
         '--depth=1', '--single-branch', '-b', 'main',
         f'https://github.com/{CATALOGUE_REPO}.git',
         target_repo_path
     ]
 
-    subprocess.run(clone_cmd, capture_output=True, text=True, check=True, timeout=30)
+    subprocess.run(clone_cmd, capture_output=True, text=True, check=True, timeout=30, creationflags=NO_WINDOW)
     print("✅ Repo cloned!")
 
-def __commit_git_repo(repo_path: str, username: str, commit_msg: str) -> None:
-    subprocess.run(['git', '-C', repo_path, 'config', 'http.sslVerify', 'false'], check=True)
-    subprocess.run(['git', '-C', repo_path, 'config', 'user.name', username], check=True)
-    subprocess.run(['git', '-C', repo_path, 'config', 'user.email', f'{username}@users.noreply.github.com'], check=True)
+def __git(repo_path: str, *args: str, **kwargs) -> None:
+    # stderr is kept, so a failed upload can show git's own message
+    subprocess.run(['git', '-C', repo_path, *args],
+                   capture_output=True, encoding='utf-8', errors='replace', check=True,
+                   creationflags=NO_WINDOW, **kwargs)
 
-    subprocess.run(['git', '-C', repo_path, 'add', 'Aufgabenkatalog.json'], check=True)
-    subprocess.run(['git', '-C', repo_path, 'commit', '-m', commit_msg], check=True)
+def __commit_git_repo(repo_path: str, username: str, commit_msg: str) -> None:
+    __git(repo_path, 'config', 'http.sslVerify', str(VERIFY_SSL).lower())
+    __git(repo_path, 'config', 'user.name', username)
+    __git(repo_path, 'config', 'user.email', f'{username}@users.noreply.github.com')
+
+    __git(repo_path, 'add', 'Aufgabenkatalog.json')
+    __git(repo_path, 'commit', '-m', commit_msg)
 
 def __push_git_repo(repo_path: str, username: str, token: str) -> None:
     # Git reads no token from the environment by itself, so it is passed as an HTTP header
@@ -207,33 +229,38 @@ def __push_git_repo(repo_path: str, username: str, token: str) -> None:
         'GIT_CONFIG_KEY_1': 'credential.helper',
         'GIT_CONFIG_VALUE_1': '',
     })
-    subprocess.run(['git', '-C', repo_path, 'push', 'origin', 'main'],
-                    env=push_env, check=True, timeout=60)
+    __git(repo_path, 'push', 'origin', 'main', env=push_env, timeout=60)
 
 def __upload_github(katalog: CatalogueDto,
                     username: str,
                     token: str,
-                    repo_path_base: str
+                    repo_path_base: str,
+                    progress: Callable[[int, str], None]
                     ) -> None:
-    repo_path = os.path.join(os.path.dirname(__file__),
-                             f'{repo_path_base}_{int(time.time())}')
+    # progress(percent, step) shows each step in the editor's progress bar
+    repo_path = os.path.join(editor_dir(), f'{repo_path_base}_{int(time.time())}')
     print(f"📁 temp-repo: {repo_path}")
 
+    progress(5, "Aktuelle Version wird abgefragt")
     new_katalog = __create_new_katalog(katalog,
                                        local_only=False,
                                        current_katalog=__get_current_katalog())
 
     # no cleanup problems, as the programm is always cloned freshly
+    progress(20, "Aufgabenkatalog wird heruntergeladen")
     __clone_git_repo(repo_path)
 
+    progress(50, f"Version {new_katalog.version} wird erstellt")
     json_path = os.path.join(repo_path, 'Aufgabenkatalog.json')
     __write_to_json(new_katalog, json_path)
 
     aufgaben_count = count_tasks(new_katalog)
     commit_msg = f"Update Aufgabenkatalog v{new_katalog.version} - {aufgaben_count} Aufgaben"
     __commit_git_repo(repo_path, username, commit_msg)
+    progress(65, f"Version {new_katalog.version} wird auf GitHub hochgeladen")
     __push_git_repo(repo_path, username, token)
     print(f"🟢 SUCCESS v{new_katalog.version}! ({aufgaben_count} tasks)")
+    progress(95, "Aufräumen")
 
     # updating the local cache as well, otherwise the editor would load the old version on its next start
     __write_to_json(new_katalog, Path().cache_path())

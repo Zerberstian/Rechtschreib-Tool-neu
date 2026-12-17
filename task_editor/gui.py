@@ -1,6 +1,8 @@
 import os
 import sys
 import json
+import queue
+import threading
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
@@ -45,7 +47,7 @@ class TaskGUI:
             return
 
         # Perform cleanup of old temporary directories to keep the workspace clean
-        editor.cleanup_old_temps(os.path.dirname(editor.__file__), 'temp_repo')
+        editor.cleanup_old_temps(editor.editor_dir(), 'temp_repo')
 
         # Snapshot of the last saved state, used to warn about unsaved changes on close
         self.saved_snapshot = self.snapshot()
@@ -81,6 +83,7 @@ class TaskGUI:
                   foreground=[('!disabled', COLOR_TEXT_LIGHT)])
 
         style.configure("Success.TButton", font=FONT_BOLD, background=COLOR_SUCCESS)
+        style.configure("TProgressbar", background=COLOR_PRIMARY, troughcolor=COLOR_BORDER, bordercolor=COLOR_BORDER)
         style.map("Success.TButton", background=[('active', '#219150'), ('!disabled', COLOR_SUCCESS)])
 
         # Data Table Styling
@@ -566,7 +569,7 @@ class TaskGUI:
         if not messagebox.askyesno("Speichern", "Lokal speichern und Version verteilen?"):
             return False
 
-        result = editor.save_and_commit(self.data)
+        result, error = self.save_with_progress()
         self.saved_snapshot = self.snapshot()
 
         if result == "online":
@@ -580,8 +583,61 @@ class TaskGUI:
             messagebox.showwarning("Hochladen fehlgeschlagen",
                                    "Die Änderungen sind nur auf diesem Computer gespeichert. "
                                    "Bitte Internetverbindung und die Zugangsdaten in\n"
-                                   f"{editor.credentials_path()}\nprüfen und erneut speichern.")
+                                   f"{editor.credentials_path()}\nprüfen und erneut speichern.\n\n"
+                                   f"Fehlermeldung:\n{error}")
         return True
+
+    def save_with_progress(self) -> tuple[str, str]:
+        # The upload runs in a thread so the window can show each step. Only this thread may
+        # touch tkinter, so the worker hands its steps over through a queue.
+        steps: queue.Queue[tuple[int, str] | None] = queue.Queue()
+        outcome: list[tuple[str, str] | Exception] = []
+
+        def work() -> None:
+            try:
+                outcome.append(editor.save_and_commit(self.data, progress=lambda percent, step: steps.put((percent, step))))
+            except Exception as e:
+                outcome.append(e)
+            steps.put(None)
+
+        dialog = tk.Toplevel(self.master, bg=COLOR_BG_MAIN)
+        dialog.title("Speichern")
+        dialog.resizable(False, False)
+        dialog.transient(self.master)
+        # fixed width, so the dialog keeps its size when the step text changes
+        status = ttk.Label(dialog, text="Wird gespeichert", width=45)
+        status.pack(anchor="w", padx=24, pady=(20, 8))
+        bar = ttk.Progressbar(dialog, maximum=100)
+        bar.pack(fill="x", padx=24, pady=(0, 24))
+
+        dialog.update_idletasks()
+        x = self.master.winfo_rootx() + (self.master.winfo_width() - dialog.winfo_width()) // 2
+        y = self.master.winfo_rooty() + (self.master.winfo_height() - dialog.winfo_height()) // 2
+        dialog.geometry(f"+{x}+{y}")
+
+        # neither window can be closed while the upload is running
+        dialog.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.master.protocol("WM_DELETE_WINDOW", lambda: None)
+        dialog.grab_set()
+
+        def poll() -> None:
+            while not steps.empty():
+                step = steps.get()
+                if step is None:
+                    dialog.destroy()
+                    return
+                bar.configure(value=step[0])
+                status.configure(text=step[1])
+            dialog.after(100, poll)
+
+        threading.Thread(target=work, daemon=True).start()
+        poll()
+        self.master.wait_window(dialog)
+        self.master.protocol("WM_DELETE_WINDOW", self.on_close)
+
+        if isinstance(outcome[0], Exception):
+            raise outcome[0]
+        return outcome[0]
 
 if __name__ == "__main__":
     root = tk.Tk()

@@ -2,6 +2,10 @@
 # which changes when an official Account is used.
 CATALOGUE_REPO = "orphcvs/Aufgabenkatalog"
 
+# The school network inspects HTTPS with its own self-signed certificate, which Python and Git
+# reject. Set to True once that certificate is trusted on the PCs.
+VERIFY_SSL = False
+
 import json
 import os
 from datetime import datetime
@@ -41,7 +45,7 @@ class VersionCheck:
 
         print("🌐 Checking for new task version...")
         try:
-            remote_etag = requests.head(self.RAW_URL, timeout=10).headers.get('ETag', '')
+            remote_etag = requests.head(self.RAW_URL, timeout=10, verify=VERIFY_SSL).headers.get('ETag', '')
             print(f"🌐 Remote ETag: {remote_etag[:20]}...")
         except requests.RequestException:
             print("🔴 Network error")
@@ -53,7 +57,7 @@ class VersionCheck:
 
         print("🧭 New task version found, downloading...")
         try:
-            response = requests.get(self.RAW_URL, timeout=10)
+            response = requests.get(self.RAW_URL, timeout=10, verify=VERIFY_SSL)
             remote = CatalogueDto.from_dict(response.json())
             remote.version = remote.version or local.version + 1
             remote.etag = remote_etag
