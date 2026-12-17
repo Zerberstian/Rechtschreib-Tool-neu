@@ -63,20 +63,10 @@ if __name__ == "__main__":
 # ---------------------------------------------------------------------------
 # Building the EXE
 #
-# Run PyInstaller from the project directory:
+# Run from the project directory with the venv Python, so matplotlib and
+# python-docx are bundled. task_editor stays out, it holds credentials.json.
 #
-# python -m PyInstaller --clean --onefile --windowed ^
-#   --name "RechtschreibTool" ^
-#   --add-data "assets;assets" ^
-#   --add-data "../Aufgabenkatalog;Aufgabenkatalog" ^
-#   --add-data "gui;gui" ^
-#   --add-data "program_logic;program_logic" ^
-#   --add-data "task_editor;task_editor" ^
-#   --add-data "dtos;dtos" ^
-#   --icon "assets/srhIcon.ico" ^
-#   --hidden-import "gui.field_checkbox" ^
-#   --hidden-import "program_logic.task_logic" ^
-#   main.py
+# venv\Scripts\python.exe -m PyInstaller --clean --onefile --windowed --name "RechtschreibTool" --add-data "assets;assets" --add-data "gui;gui" --add-data "program_logic;program_logic" --add-data "dtos;dtos" --icon "assets/srhIcon.ico" --hidden-import "gui.field_checkbox" --hidden-import "program_logic.task_logic" main.py
 #
 # Note: only pass the icon path if the ICO file exists.
 # ---------------------------------------------------------------------------

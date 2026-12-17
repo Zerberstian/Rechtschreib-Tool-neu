@@ -56,8 +56,7 @@ tasks until a valid catalogue cache is available. Do not delete
 ## Task editor configuration
 
 The task editor can save changes locally without GitHub credentials. To publish
-changes to GitHub, create the file `task_editor/credentials.json` with this
-content:
+changes to GitHub, it reads `credentials.json` with this content:
 
 ```json
 {
@@ -65,6 +64,11 @@ content:
 	"token": "your_github_token"
 }
 ```
+
+Place the file in `task_editor\` when running the source code, or beside
+`Aufgabeneditor.exe` when using the executable. If it is missing, the editor
+creates a template there on the first save and shows where it is and how to
+fill it in.
 
 Create the token in GitHub settings and grant it permission to write to the
 `orphcvs/Aufgabenkatalog` repository. Keep this file private and never commit
@@ -79,10 +83,12 @@ venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-From the project directory, build the executable with:
+From the project directory, build the executable with the venv Python, so
+matplotlib and python-docx are bundled. Do not add `task_editor` here, it
+holds `credentials.json`:
 
 ```powershell
-python -m PyInstaller --onefile --windowed --name "RechtschreibTool" --add-data "assets;assets" --add-data "program_logic;program_logic" --add-data "gui;gui" --add-data "task_editor;task_editor" --add-data "dtos;dtos" --icon "assets/srhIcon.ico" --hidden-import "gui.field_checkbox" --hidden-import "program_logic.task_logic" main.py
+venv\Scripts\python.exe -m PyInstaller --clean --onefile --windowed --name "RechtschreibTool" --add-data "assets;assets" --add-data "gui;gui" --add-data "program_logic;program_logic" --add-data "dtos;dtos" --icon "assets/srhIcon.ico" --hidden-import "gui.field_checkbox" --hidden-import "program_logic.task_logic" main.py
 ```
 
 The result is written to `dist\RechtschreibTool.exe`. The writable catalogue
@@ -95,13 +101,13 @@ Build the editor as a separate executable. Run this command from the project
 directory:
 
 ```powershell
-python -m PyInstaller --onefile --windowed --name "Aufgabeneditor" --add-data "assets;assets" --add-data "program_logic;program_logic" --add-data "gui;gui" --add-data "task_editor;task_editor" --add-data "dtos;dtos" --icon "assets\srhIcon.ico" --hidden-import "task_editor.gui" --hidden-import "task_editor.task_editor" task_editor\gui.py
+venv\Scripts\python.exe -m PyInstaller --clean --onefile --windowed --name "Aufgabeneditor" --add-data "assets;assets" --add-data "program_logic;program_logic" --add-data "gui;gui" --add-data "dtos;dtos" --icon "assets\srhIcon.ico" --hidden-import "task_editor.gui" --hidden-import "task_editor.task_editor" task_editor\gui.py
 ```
 
 The result is written to `dist\Aufgabeneditor.exe`. The editor needs a
 catalogue cache to load tasks. Git must be installed and available on `PATH`
-to publish changes. For publishing, place `credentials.json` in the
-`task_editor` directory used by the application and **do not distribute that
+to publish changes. The build contains no credentials: every user places
+their own `credentials.json` beside the executable. **Do not distribute that
 file with the executable.**
 
 ## Project structure
