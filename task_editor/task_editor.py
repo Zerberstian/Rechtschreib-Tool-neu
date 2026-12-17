@@ -73,15 +73,23 @@ def credentials_notice() -> str:
                 else "Diese Datei anlegen")
     return ("Zum Veröffentlichen werden GitHub-Zugangsdaten benötigt.\n\n"
             f"1. {step_one}:\n{path}\n\n"
-            "2. Unter https://github.com/settings/tokens einen Token mit Schreibrecht "
-            f"auf {CATALOGUE_REPO} erstellen.\n\n"
+            "2. Einen Token erstellen, der nur auf den Aufgabenkatalog schreiben darf:\n"
+            "https://github.com/settings/personal-access-tokens/new?name=Aufgabeneditor"
+            f"&target_name={CATALOGUE_REPO.split('/')[0]}&expires_in=366&contents=write\n"
+            f'Dort unter "Repository access" "Only select repositories" und {CATALOGUE_REPO} wählen.\n\n'
             "3. GitHub-Benutzername und Token eintragen:\n"
-            '{"username": "github_name", "token": "ghp_..."}\n\n'
+            '{"username": "github_name", "token": "github_pat_..."}\n\n'
             "4. Die Datei speichern und hier erneut speichern.\n\n"
             "Die Datei nie weitergeben, sie erlaubt Schreibzugriff auf den Aufgabenkatalog.")
 
 def load_credentials() -> ConfigDto:
     path = credentials_path()
+
+    # The exe falls back to a credentials.json compiled into it (see README).
+    # One beside the exe wins, so a new token works without a rebuild.
+    bundled = os.path.join(os.path.dirname(__file__), 'credentials.json')
+    if not os.path.exists(path) and os.path.exists(bundled):
+        path = bundled
 
     if not os.path.exists(path):
         try:

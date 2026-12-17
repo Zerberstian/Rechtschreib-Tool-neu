@@ -70,9 +70,20 @@ Place the file in `task_editor\` when running the source code, or beside
 creates a template there on the first save and shows where it is and how to
 fill it in.
 
-Create the token in GitHub settings and grant it permission to write to the
-`orphcvs/Aufgabenkatalog` repository. Keep this file private and never commit
-it. The editor also needs the Git executable available on `PATH`.
+Use a fine-grained token that can only write to the catalogue repository:
+
+1. Open
+   `https://github.com/settings/personal-access-tokens/new?name=Aufgabeneditor&target_name=USERNAME&expires_in=366&contents=write`
+   while logged in as the owner of `USERNAME/Aufgabenkatalog`. This fills in
+   the name, a one-year expiry and the permission "Contents: Read and write".
+2. Under "Repository access" choose "Only select repositories" and select
+   `Aufgabenkatalog`.
+3. Generate the token and put it into `credentials.json`. It starts with
+   `github_pat_`.
+
+The token cannot read or change any other repository. Keep `credentials.json`
+private and never commit it. The editor also needs the Git executable
+available on `PATH`.
 
 ## Build a Windows executable
 
@@ -106,9 +117,21 @@ venv\Scripts\python.exe -m PyInstaller --clean --onefile --windowed --name "Aufg
 
 The result is written to `dist\Aufgabeneditor.exe`. The editor needs a
 catalogue cache to load tasks. Git must be installed and available on `PATH`
-to publish changes. The build contains no credentials: every user places
-their own `credentials.json` beside the executable. **Do not distribute that
-file with the executable.**
+to publish changes. This build contains no credentials: every user places
+their own `credentials.json` beside the executable.
+
+To compile `task_editor\credentials.json` into the editor, so it can publish
+without a file beside it, add this to the command above:
+
+```powershell
+--add-data "task_editor\credentials.json;task_editor"
+```
+
+A `credentials.json` beside the executable still takes priority. Anyone who
+has this executable can extract the token from it, so only build it with the
+fine-grained token described above, never with a token that can access other
+repositories, and never upload this executable anywhere public. If it gets
+lost, delete the token on GitHub and build again with a new one.
 
 ## Project structure
 
