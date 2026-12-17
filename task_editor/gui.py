@@ -39,15 +39,12 @@ class TaskGUI:
         self.master.geometry("1400x900")
         self.master.configure(bg=COLOR_BG_MAIN)
 
-        # Load the task database via the editor logic module
-        self.data = editor.load_local_data()
+        # Load the current catalogue from GitHub, the local copy when offline
+        self.data = editor.load_current_data()
         if not self.data.fields:
-            messagebox.showerror("Fehler", "Keine Daten gefunden! Bitte führen Sie versioncheck.py zuerst aus.")
+            messagebox.showerror("Fehler", "Keine Aufgaben gefunden. Bitte mit dem Internet verbinden und den Editor neu starten.")
             self.master.destroy()
             return
-
-        # Perform cleanup of old temporary directories to keep the workspace clean
-        editor.cleanup_old_temps(editor.editor_dir(), 'temp_repo')
 
         # Snapshot of the last saved state, used to warn about unsaved changes on close
         self.saved_snapshot = self.snapshot()

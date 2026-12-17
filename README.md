@@ -18,7 +18,6 @@ new catalogue version.
 Install the following prerequisites:
 
 - Python 3.10 or newer
-- Git, if you use the task editor or need to clone/update the catalogue
 - Internet access for downloading the catalogue and Python packages
 
 Open PowerShell in the directory containing `main.py` and run:
@@ -35,19 +34,13 @@ If PowerShell prevents activation, run the commands from `venv\Scripts\activate.
 in Command Prompt instead, or activate the environment using the VS Code Python
 interpreter selector.
 
-## Catalogue and Git requirement
+## Catalogue
 
-Normal users do not need Git to read the catalogue. The application reads the
-cached JSON file and can download the published `Aufgabenkatalog.json` over
-HTTPS. Git is required for the task editor's publish workflow because the
-editor clones the catalogue repository, commits the changed JSON file, and
-pushes the commit to the `main` branch.
-
-Verify that Git is installed and available on `PATH`:
-
-```powershell
-git --version
-```
+Neither the application nor the task editor needs Git. The application reads
+the cached JSON file and downloads a newer published `Aufgabenkatalog.json`
+over HTTPS when it starts. The task editor loads the current catalogue through
+the GitHub API when it starts and publishes changes as a commit to the `main`
+branch through the same API.
 
 If the cache is missing, the application shows a warning and cannot display
 tasks until a valid catalogue cache is available. Do not delete
@@ -82,8 +75,7 @@ Use a fine-grained token that can only write to the catalogue repository:
    `github_pat_`.
 
 The token cannot read or change any other repository. Keep `credentials.json`
-private and never commit it. The editor also needs the Git executable
-available on `PATH`.
+private and never commit it.
 
 ## Build a Windows executable
 
@@ -103,8 +95,10 @@ venv\Scripts\python.exe -m PyInstaller --clean --onefile --windowed --name "Rech
 ```
 
 The result is written to `dist\RechtschreibTool.exe`. The writable catalogue
-cache is stored beside the executable. If the bundled cache is not available,
-the executable starts without tasks and displays a warning.
+cache is stored in an `Aufgabenkatalog` folder beside the executable, which
+the task editor shares when both executables are in the same folder. If the
+bundled cache is not available, the executable starts without tasks and
+displays a warning.
 
 ### Build the task editor
 
@@ -116,8 +110,7 @@ venv\Scripts\python.exe -m PyInstaller --clean --onefile --windowed --name "Aufg
 ```
 
 The result is written to `dist\Aufgabeneditor.exe`. The editor needs a
-catalogue cache to load tasks. Git must be installed and available on `PATH`
-to publish changes. This build contains no credentials: every user places
+catalogue cache to load tasks when GitHub is not reachable. This build contains no credentials: every user places
 their own `credentials.json` beside the executable.
 
 To compile `task_editor\credentials.json` into the editor, so it can publish

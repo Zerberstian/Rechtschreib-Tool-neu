@@ -4,6 +4,8 @@ import shutil
 
 class Path:
     CACHE_FILENAME = "json_cache.json"
+    # The exes keep the catalogue in this folder beside them, shared by trainer and editor
+    DATA_FOLDER = "Aufgabenkatalog"
 
     def _frozen(self) -> bool:
         # Pyinstaller builds the .exe with the attribute "Frozen" for immutability.
@@ -15,7 +17,7 @@ class Path:
 
     def data_dir(self) -> str:
         if self._frozen():
-            return os.path.dirname(sys.executable)
+            return os.path.join(os.path.dirname(sys.executable), self.DATA_FOLDER)
         return os.path.join(self._project_root(), "program_logic")
 
     def base_dir(self) -> str:
@@ -39,11 +41,12 @@ class Path:
         target = os.path.join(self.data_dir(), self.CACHE_FILENAME)
         if not os.path.exists(target):
             source = self._bundled_cache()
-            if (source and os.path.exists(source)
-                    and os.path.abspath(source) != os.path.abspath(target)):
-                try:
-                    os.makedirs(os.path.dirname(target), exist_ok=True)
+            try:
+                # the folder is needed even without a bundled copy, the version check writes into it
+                os.makedirs(self.data_dir(), exist_ok=True)
+                if (source and os.path.exists(source)
+                        and os.path.abspath(source) != os.path.abspath(target)):
                     shutil.copyfile(source, target)
-                except OSError as e:
-                    print(f"⚠️ Konnte Cache nicht initialisieren: {e}")
+            except OSError as e:
+                print(f"⚠️ Konnte Cache nicht initialisieren: {e}")
         return target

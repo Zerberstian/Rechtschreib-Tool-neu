@@ -6,21 +6,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # regex pattern used for finding the predecessor id for auto-id generation
 import re
-import shutil
-
-# both used for handling file permissions during cleanup of temp repos
-import stat
-
-# used for pushing repo via subprocess
-import subprocess
-import time
 from datetime import datetime
 from typing import Callable
 
 import requests
 from dtos import *
 from program_logic.path import Path
-from program_logic.version_check import CATALOGUE_REPO, VERIFY_SSL, VersionCheck
+from program_logic.version_check import CATALOGUE_REPO, VERIFY_SSL
+
+# Publishing goes through the GitHub API, so the editor needs no Git installation
+API_URL = f"https://api.github.com/repos/{CATALOGUE_REPO}/contents/Aufgabenkatalog.json"
 
 def generate_auto_id(field_idx: int, subfield_idx: int, task_list: list[TaskDto]) -> str:
     # generating new ids based on the predecessor id
@@ -58,8 +53,7 @@ EXAMPLE_CREDENTIALS = ConfigDto(
 )
 
 def editor_dir() -> str:
-    # Writable folder for credentials.json and the temp repos. The exe uses its own folder,
-    # so the token is never bundled and no repo ends up in PyInstaller's temp folder.
+    # Folder for credentials.json: beside the exe, or task_editor\ when running the source
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
     return os.path.dirname(__file__)
@@ -122,8 +116,25 @@ def load_local_data() -> CatalogueDto:
             return CatalogueDto.from_dict(json.load(f))
     return CatalogueDto.create_empty()
 
+def load_current_data() -> CatalogueDto:
+    # The editor starts from the version on GitHub, so a save never builds on an old catalogue.
+    # Changes that were only saved locally stay until they are published.
+    local = load_local_data()
+    if local.etag == "local-only":
+        print("⚠️ Lokale, noch nicht veröffentlichte Änderungen geladen")
+        return local
+
+    try:
+        current = __get_current_katalog(None)
+    except requests.RequestException as e:
+        print(f"🔴 GitHub nicht erreichbar, lokaler Katalog v{local.version} geladen: {e}")
+        return local
+
+    __write_to_json(current, Path().cache_path())
+    print(f"🟢 Katalog v{current.version} von GitHub geladen")
+    return current
+
 def save_and_commit(catalogue: CatalogueDto,
-                    repo_path_base: str ="temp_repo",
                     progress: Callable[[int, str], None] = lambda percent, step: None
                     ) -> tuple[str, str]:
     # returns the status and the error message of a failed upload:
@@ -137,18 +148,12 @@ def save_and_commit(catalogue: CatalogueDto,
         __save_local(catalogue)
         return "local", ""
 
-    username = creds.username
-    token = creds.token
     try:
-        __upload_github(catalogue, username, token, repo_path_base, progress)
+        __upload_github(catalogue, creds.token, progress)
         return "online", ""
-    except subprocess.CalledProcessError as e:
-        error = (e.stderr or str(e)).strip()
-        # GitHub rejected the token, so git asked for a login it is not allowed to prompt for
-        if 'could not read Username' in error:
-            error = ("GitHub hat die Zugangsdaten abgelehnt "
-                     f"(Token falsch, abgelaufen oder ohne Schreibrecht).\n{error}")
-        print(f"🔴 Git Error: {error}")
+    except requests.HTTPError as e:
+        error = __github_error(e.response)
+        print(f"🔴 GitHub Error: {error}")
     except Exception as e:
         error = str(e)
         print(f"🔴 Error: {error}")
@@ -173,9 +178,13 @@ def __create_new_katalog(katalog: CatalogueDto,
     )
     return new_katalog
 
+def __to_json(katalog: CatalogueDto) -> str:
+    # same format as the file on GitHub, so a commit only shows the real changes
+    return json.dumps(katalog.to_dict(), indent=2, ensure_ascii=False)
+
 def __write_to_json(katalog: CatalogueDto, path: str) -> None:
     with open(path, 'w', encoding='utf-8') as f:
-        json.dump(katalog.to_dict(), f, indent=2, ensure_ascii=False)
+        f.write(__to_json(katalog))
 
 def __save_local(catalogue: CatalogueDto) -> None:
     print("⚠️  Keine GitHub-Credentials → Nur lokal speichern")
@@ -189,131 +198,53 @@ def __save_local(catalogue: CatalogueDto) -> None:
     print(f"🟢 Lokal gespeichert: {local_path}")
     print(f"📊 {count_tasks(new_catalogue)} Aufgaben")
 
-def __get_current_katalog() -> CatalogueDto | None:
-    response = requests.get(VersionCheck.RAW_URL, timeout=10, verify=VERIFY_SSL)
+def __github(method: str, token: str | None, accept: str, **kwargs) -> requests.Response:
+    headers = {"Accept": accept, "X-GitHub-Api-Version": "2026-03-10"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    response = requests.request(method, API_URL, headers=headers, verify=VERIFY_SSL, **kwargs)
+    response.raise_for_status()
+    return response
+
+def __github_error(response: requests.Response) -> str:
+    try:
+        message = response.json()["message"]
+    except (ValueError, KeyError):
+        message = response.text[:300]
+    error = f"GitHub {response.status_code}: {message}"
+    if response.status_code in (401, 403, 404):
+        return ("GitHub hat die Zugangsdaten abgelehnt "
+                f"(Token falsch, abgelaufen oder ohne Schreibrecht).\n{error}")
+    return error
+
+def __get_current_katalog(token: str | None) -> CatalogueDto:
+    # The API instead of raw.githubusercontent.com, which serves an old copy
+    # for up to 5 minutes after a commit
+    response = __github('GET', token, 'application/vnd.github.raw+json', params={'ref': 'main'}, timeout=30)
     return CatalogueDto.from_dict(response.json())
 
-# git is a console program, without this flag the windowed exe opens a terminal for every call
-NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-
-def __clone_git_repo(target_repo_path: str) -> None:
-    print("🔄 Cloning fresh repo...")
-    clone_cmd = [
-        'git', '-c', f'http.sslVerify={str(VERIFY_SSL).lower()}', 'clone',
-        '--depth=1', '--single-branch', '-b', 'main',
-        f'https://github.com/{CATALOGUE_REPO}.git',
-        target_repo_path
-    ]
-
-    subprocess.run(clone_cmd, capture_output=True, text=True, check=True, timeout=30, creationflags=NO_WINDOW)
-    print("✅ Repo cloned!")
-
-def __git(repo_path: str, *args: str, **kwargs) -> None:
-    # stderr is kept, so a failed upload can show git's own message
-    subprocess.run(['git', '-C', repo_path, *args],
-                   capture_output=True, encoding='utf-8', errors='replace', check=True,
-                   creationflags=NO_WINDOW, **kwargs)
-
-def __commit_git_repo(repo_path: str, username: str, commit_msg: str) -> None:
-    __git(repo_path, 'config', 'http.sslVerify', str(VERIFY_SSL).lower())
-    __git(repo_path, 'config', 'user.name', username)
-    __git(repo_path, 'config', 'user.email', f'{username}@users.noreply.github.com')
-
-    __git(repo_path, 'add', 'Aufgabenkatalog.json')
-    __git(repo_path, 'commit', '-m', commit_msg)
-
-def __push_git_repo(repo_path: str, username: str, token: str) -> None:
-    # Git reads no token from the environment by itself, so it is passed as an HTTP header
-    # via environment config (not visible in the process list or the repo's .git/config).
-    # The emptied credential.helper keeps a credential manager on the PC out of it,
-    # so only credentials.json counts.
-    auth = base64.b64encode(f"{username}:{token}".encode()).decode()
-    push_env = os.environ.copy()
-    push_env.update({
-        'GIT_TERMINAL_PROMPT': '0',
-        'GIT_CONFIG_COUNT': '2',
-        'GIT_CONFIG_KEY_0': 'http.https://github.com/.extraheader',
-        'GIT_CONFIG_VALUE_0': f'Authorization: Basic {auth}',
-        'GIT_CONFIG_KEY_1': 'credential.helper',
-        'GIT_CONFIG_VALUE_1': '',
-    })
-    __git(repo_path, 'push', 'origin', 'main', env=push_env, timeout=60)
-
 def __upload_github(katalog: CatalogueDto,
-                    username: str,
                     token: str,
-                    repo_path_base: str,
                     progress: Callable[[int, str], None]
                     ) -> None:
     # progress(percent, step) shows each step in the editor's progress bar
-    repo_path = os.path.join(editor_dir(), f'{repo_path_base}_{int(time.time())}')
-    print(f"📁 temp-repo: {repo_path}")
-
-    progress(5, "Aktuelle Version wird abgefragt")
+    progress(10, "Aktuelle Version wird abgefragt")
+    # sha names the file version this upload replaces: GitHub refuses the upload if someone
+    # changed the file in the meantime. Above 1 MB the API sends it without the content.
+    sha = __github('GET', token, 'application/vnd.github.object+json', params={'ref': 'main'}, timeout=30).json()['sha']
     new_katalog = __create_new_katalog(katalog,
                                        local_only=False,
-                                       current_katalog=__get_current_katalog())
-
-    # no cleanup problems, as the programm is always cloned freshly
-    progress(20, "Aufgabenkatalog wird heruntergeladen")
-    __clone_git_repo(repo_path)
-
-    progress(50, f"Version {new_katalog.version} wird erstellt")
-    json_path = os.path.join(repo_path, 'Aufgabenkatalog.json')
-    __write_to_json(new_katalog, json_path)
+                                       current_katalog=__get_current_katalog(token))
 
     aufgaben_count = count_tasks(new_katalog)
-    commit_msg = f"Update Aufgabenkatalog v{new_katalog.version} - {aufgaben_count} Aufgaben"
-    __commit_git_repo(repo_path, username, commit_msg)
-    progress(65, f"Version {new_katalog.version} wird auf GitHub hochgeladen")
-    __push_git_repo(repo_path, username, token)
+    progress(40, f"Version {new_katalog.version} wird auf GitHub hochgeladen")
+    __github('PUT', token, 'application/vnd.github+json', timeout=120, json={
+        'message': f"Update Aufgabenkatalog v{new_katalog.version} - {aufgaben_count} Aufgaben",
+        'content': base64.b64encode(__to_json(new_katalog).encode('utf-8')).decode(),
+        'sha': sha,
+        'branch': 'main',
+    })
     print(f"🟢 SUCCESS v{new_katalog.version}! ({aufgaben_count} tasks)")
-    progress(95, "Aufräumen")
 
-    # updating the local cache as well, otherwise the editor would load the old version on its next start
+    # updating the local cache as well, so the editor works with this version when GitHub is not reachable
     __write_to_json(new_katalog, Path().cache_path())
-
-    # now cleaning up old temp_repos, but keeping the latest 2 locally for safety
-    cleanup_old_temps(os.path.dirname(repo_path), repo_path_base)
-
-def __on_rm_error(func, path: str, _) -> None: # type: ignore
-    # removing writing protection, and retrying if the file should be locked
-    try:
-        os.chmod(path, stat.S_IWRITE)
-        func(path)
-    except Exception as e:
-        print(f"⚠️ Konnte {path} trotz chmod-Approach nicht löschen: {e}")
-
-def cleanup_old_temps(base_dir: str, prefix: str) -> None:
-    try:
-        temps = [d for d in os.listdir(base_dir) if d.startswith(prefix + '_')]
-
-        if len(temps) <= 2:
-            print("\nKein Cleanup nötig, nur wenige temp_repos gefunden.")
-            return
-
-        temps.sort(key=lambda x: os.path.getmtime(os.path.join(base_dir, x)), reverse=True)
-        to_delete = temps[2:]
-
-        for old_dir in to_delete:
-            old_path = os.path.join(base_dir, old_dir)
-
-            # 1. setting write permissions recursively for all files and folders inside the old temp repo
-            for root, dirs, files in os.walk(old_path):
-                for name in dirs + files:
-                    p = os.path.join(root, name)
-                    try:
-                        os.chmod(p, stat.S_IWRITE)
-                    except Exception as e:
-                        print(f"⚠️ Schreibschutz konnte nicht entfernt werden {p}: {e}")
-
-            # 2. waiting if the file is still locked by another process (e.g. git)
-            time.sleep(0.2)
-            # 3. rmtree with debugging if it fails
-            try:
-                shutil.rmtree(old_path, onexc=__on_rm_error) # type: ignore
-                print(f"✅ Gelöscht: {old_dir}")
-            except Exception as e:
-                print(f"❌ Konnte {old_dir} nicht löschen: {e}")
-    except Exception as e:
-        print(f"⚠️ Cleanup-Fehler: {e}")

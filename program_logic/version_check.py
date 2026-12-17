@@ -2,8 +2,8 @@
 # which changes when an official Account is used.
 CATALOGUE_REPO = "orphcvs/Aufgabenkatalog"
 
-# The school network inspects HTTPS with its own self-signed certificate, which Python and Git
-# reject. Set to True once that certificate is trusted on the PCs.
+# The school network inspects HTTPS with its own self-signed certificate, which Python
+# rejects. Set to True once that certificate is trusted on the PCs.
 VERIFY_SSL = False
 
 import json
